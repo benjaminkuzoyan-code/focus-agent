@@ -83,10 +83,10 @@ document.querySelectorAll(".dock .tab").forEach((b) =>
 $("highlight-btn").addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url) return;
-  const icon = $("highlight-btn").querySelector(".mi-icon");
+  const btn = $("highlight-btn");
   const flash = (txt) => {
-    icon.textContent = txt;
-    setTimeout(() => (icon.textContent = "🖍"), 2200);
+    btn.textContent = txt;
+    setTimeout(() => (btn.textContent = "🖍"), 2200);
   };
   if (/^chrome:|^chrome-extension:\/\/(?!.*viewer\/pdfjs)/.test(tab.url) && !tab.url.includes("/viewer/pdfjs/")) return flash("✕");
   // Google Docs draws on a canvas (no text selection), and images have no
@@ -233,14 +233,14 @@ async function loadAssignments(retried = false) {
   snapshot = await FA.loadSnapshot();
   const cache = await FA.store.getCachedAssignments();
   const why = disconnected
-    ? `${diag[0]}, ${disconnected} not connected — refresh a portal tab, then ⋯ → Reload assignments`
+    ? `${diag[0]}, ${disconnected} not connected — refresh a portal tab, then hit ↻`
     : diag.slice(0, 3).join("; ");
   console.warn("[Focus Agent] panel: no live portal data.", why);
   lastDiag = why;
   if (cache?.items?.length) {
     assignments = cache.items;
     const at = new Date(cache.fetchedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    sourceNotice = `This list is from ${at} and might be out of date — reload your school tab, then ⋯ → Reload assignments.`;
+    sourceNotice = `This list is from ${at} and might be out of date — reload your school tab, then tap ↻.`;
   } else {
     assignments = [];
     sourceNotice = "Nothing connected yet — see the steps below.";
@@ -835,7 +835,7 @@ async function smartStart(assignment, minOverride) {
   if (!settings.hintedHighlight) {
     await FA.store.setSettings({ hintedHighlight: true });
     settings.hintedHighlight = true;
-    await pushCoach("Tip: on the pages I opened, select any text → 🖍 annotate · ≡ summarize · ? ask pop up above it. Other page? ⋯ → Highlight this page first. (Google Docs can't be highlighted — use check my draft.)", { kind: "nudge", auto: true });
+    await pushCoach("Tip: on the pages I opened, select any text → 🖍 annotate · ≡ summarize · ? ask pop up above it. Other page? Tap 🖍 in the header first. (Google Docs can't be highlighted — use check my draft.)", { kind: "nudge", auto: true });
   }
   if ((plan.confidence ?? 1) < 0.6 && plan.missing?.length && !autopilot) {
     await pushCoach(`Before we go — ${plan.missing[0]}?`, { kind: "question", auto: true });
@@ -994,7 +994,6 @@ async function restoreClock() {
     startBtn.classList.remove("hidden");
     ring.style.strokeDashoffset = RING_C;
     ring.classList.remove("overtime", "idle");
-    $("flow-bar-fill").style.width = "0%";
     moodRow.classList.add("hidden");
     stopTimeUpCountdown();
     return;
@@ -1020,9 +1019,6 @@ async function restoreClock() {
     const chunk = session.plannedMin * 60;
     const pct = Math.min((elapsed / chunk) * 100, 100);
     ring.style.strokeDashoffset = (RING_C * (1 - pct / 100)).toFixed(1);
-    const bar = $("flow-bar-fill");
-    bar.style.width = `${pct}%`;
-    bar.classList.toggle("over", elapsed > chunk || Boolean(session.idleAskAt));
     ring.classList.toggle("overtime", elapsed > chunk && !session.idleAskAt);
     ring.classList.toggle("idle", Boolean(session.idleAskAt));
     const stepTag = ""; // flow mode: the NOW card shows the step (was "· step n/N")
@@ -1580,7 +1576,7 @@ function renderFlowNow() {
   el.querySelector(".flow-label").textContent = steps.length > 1 ? `Step ${i + 1} of ${steps.length}` : "Now";
   el.querySelector(".flow-step").textContent = s.text;
   el.querySelector(".flow-deliv").textContent = s.deliverable ? `Done when: ${s.deliverable}` : "";
-  el.querySelector(".flow-next").textContent = then ? "✓ Next step" : "✓ Done";
+  el.querySelector(".flow-next").textContent = then ? "✓ Next step" : "✓ Step done";
   el.querySelector(".flow-then").textContent = then ? `then: ${then.text}` : "";
   // A step just got ticked → the new one slides in (motion that answers the tap).
   if (flowLastIndex !== -1 && i !== flowLastIndex) el.classList.remove("advanced"), void el.offsetWidth, el.classList.add("advanced");
@@ -2158,9 +2154,9 @@ function renderCards(el, cards) {
  * ------------------------------------------------------------------ */
 async function snapScreen({ question = "" } = {}) {
   if (!current) {
-    const label = $("snap-btn").querySelector(".mi-label");
-    label.textContent = "Open an assignment first";
-    setTimeout(() => (label.textContent = "Screenshot part of the page"), 2200);
+    const b = $("snap-btn");
+    b.textContent = "open an assignment first";
+    setTimeout(() => (b.textContent = "📸"), 2200);
     return;
   }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -3617,7 +3613,7 @@ function renderClasses() {
   weekList.innerHTML = "";
 
   if (!snapshot) {
-    classList.innerHTML = '<div class="empty-note">No portal data yet. Open your school portal with the extension on, then ⋯ → Reload assignments.</div>';
+    classList.innerHTML = '<div class="empty-note">No portal data yet. Open your school portal with the extension on, then hit ↻.</div>';
     return;
   }
 
@@ -3881,31 +3877,6 @@ $("more-btn").addEventListener("click", async () => {
   } else showView("more");
 });
 $("refresh-btn").addEventListener("click", reloadFromPortal);
-
-/* The ⋯ tools menu. It stays open after a tap so each tool's ✓ / ✕ shows;
-   a click elsewhere or Escape closes it. */
-{
-  const btn = $("menu-btn");
-  const menu = $("header-menu");
-  const setOpen = (open) => {
-    menu.classList.toggle("hidden", !open);
-    btn.setAttribute("aria-expanded", String(open));
-    btn.classList.toggle("active", open);
-  };
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    setOpen(menu.classList.contains("hidden"));
-  });
-  document.addEventListener("click", (e) => {
-    if (!menu.classList.contains("hidden") && !e.target.closest(".menu-wrap")) setOpen(false);
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !menu.classList.contains("hidden")) {
-      setOpen(false);
-      btn.focus();
-    }
-  });
-}
 
 /* The line under the clock opens the sitting-length chips (5 · 10 · … 25). */
 $("work-chunk").addEventListener("click", () => {

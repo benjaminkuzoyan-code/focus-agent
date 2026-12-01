@@ -24,16 +24,9 @@
     <div class="header-right">
       <span id="dev-badge" class="chip dev" title="Developer mode is ON — the coach does whatever you ask">DEV</span>
       <span id="streak-badge" class="chip" title="Days in a row with a focus session">🔥 0</span>
-      <!-- Page tools live behind ⋯ so the header stays quiet. The menu stays
-           open after a tap so each button's ✓ / ✕ feedback is visible. -->
-      <div class="menu-wrap">
-        <button id="menu-btn" class="chip chip-btn" title="Tools" aria-haspopup="menu" aria-expanded="false" aria-controls="header-menu">⋯</button>
-        <div id="header-menu" class="header-menu hidden" role="menu">
-          <button id="refresh-btn" class="menu-item" role="menuitem" title="Re-read assignments from your portal"><span class="mi-icon">↻</span><span class="mi-label">Reload assignments</span></button>
-          <button id="highlight-btn" class="menu-item" role="menuitem" title="Turn on highlight → annotate · summarize · ask for the page you're on (PDFs reopen in the highlightable viewer)"><span class="mi-icon">🖍</span><span class="mi-label">Highlight this page</span></button>
-          <button id="snap-btn" class="menu-item" role="menuitem" title="Screenshot what's on screen (Google Docs, Drive previews, images — anything you can't highlight) → drag a region → the coach gives a page overview, or answers what you typed in the chat box"><span class="mi-icon">📸</span><span class="mi-label">Screenshot part of the page</span></button>
-        </div>
-      </div>
+      <button id="highlight-btn" class="chip chip-btn" title="Turn on highlight → annotate · summarize · ask for the page you're on (PDFs reopen in the highlightable viewer)">🖍</button>
+      <button id="snap-btn" class="chip chip-btn" title="Screenshot what's on screen (Google Docs, Drive previews, images — anything you can't highlight) → drag a region → the coach gives a page overview, or answers what you typed in the chat box">📸</button>
+      <button id="refresh-btn" class="chip chip-btn" title="Re-read assignments from your portal">↻</button>
       <button id="more-btn" class="chip chip-btn" title="Settings">⚙</button>
     </div>
   </header>
@@ -47,7 +40,7 @@
       <!-- The coach's pick: the ONE primary action on this screen. Every other
            card keeps its own ▶, but this is the button a first-timer should see. -->
       <div id="pick-hero" class="pick-hero hidden">
-        <div class="pick-label">start here</div>
+        <div class="coach-label">start here</div>
         <div id="pick-title" class="pick-title"></div>
         <div id="pick-meta" class="card-meta"></div>
         <div id="pick-reason" class="pick-reason"></div>
@@ -106,8 +99,7 @@
         </div>
       </div>
 
-      <!-- The clock, as a quiet line: elapsed · time left. The ring SVG stays
-           for the tick code but is hidden; the bar under it shows progress. -->
+      <!-- The clock: a ring you can't miss. No session → the ring IS the start button. -->
       <div class="ring-wrap work-ring">
         <svg class="ring" viewBox="0 0 220 220" aria-hidden="true">
           <defs>
@@ -125,7 +117,6 @@
           <button id="ring-start" class="primary pulse hidden" title="Start the clock on this assignment">▶ start</button>
         </div>
       </div>
-      <div class="flow-bar" aria-hidden="true"><div id="flow-bar-fill" class="flow-bar-fill"></div></div>
       <!-- Ramp: the coach proposes this sitting's length from your history.
            Hidden until you tap the line under the clock. -->
       <div id="chunk-row" class="chunk-row collapsed">
@@ -206,8 +197,8 @@
       </details>
 
       <div class="work-actions">
-        <button id="work-stop" class="ghost" title="Stop for now — time is logged, the assignment stays">stop for now</button>
-        <button id="work-done" class="ghost finish" title="Turned it in? Finish and log it">finish ✓</button>
+        <button id="work-done" class="primary">done ✓</button>
+        <button id="work-stop" class="ghost" title="Stop for now — time is logged, the assignment stays">stop</button>
       </div>
     </section>
 
@@ -400,7 +391,7 @@
               <input type="checkbox" id="video-frames-toggle" />
             </div>
           </div>
-          <p class="muted small">Select text on a web page or PDF that Smart Start opened → 🖍 annotate · ≡ summarize · ? ask appear above it. On any other page, choose <b>Highlight this page</b> from the ⋯ menu first. PDFs open in our own viewer (Chrome's built-in one can't be highlighted). Google Docs draw on a canvas, so selection there is invisible to extensions. Use <b>check my draft</b> in the work view instead: the coach reads the whole doc and can leave comments on it.</p>
+          <p class="muted small">Select text on a web page or PDF that Smart Start opened → 🖍 annotate · ≡ summarize · ? ask appear above it. On any other page, tap 🖍 in the header first. PDFs open in our own viewer (Chrome's built-in one can't be highlighted). Google Docs draw on a canvas, so selection there is invisible to extensions. Use <b>check my draft</b> in the work view instead: the coach reads the whole doc and can leave comments on it.</p>
         </div>
       </details>
 

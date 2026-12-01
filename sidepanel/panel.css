@@ -838,33 +838,12 @@ body:not(.studying) .chat-chips:not(.expanded) .chat-chip.test-chip { display: n
    everything secondary is a quiet row or a fold you open.
    ============================================================ */
 
-/* ---------- header: streak · ⋯ tools · ⚙ ---------- */
-.menu-wrap { position: relative; }
-#menu-btn { font-weight: 800; letter-spacing: 1px; }
-#menu-btn.active { background: var(--glass-strong); }
-.header-menu {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 60;
-  min-width: 228px; padding: 6px;
-  display: flex; flex-direction: column; gap: 2px;
-  background: rgba(22, 24, 38, 0.94);
-  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--edge); border-radius: var(--r-sm);
-  box-shadow: var(--shadow);
-}
-.menu-item {
-  display: flex; align-items: center; gap: 10px; width: 100%;
-  padding: 9px 10px; border: none; border-radius: 9px;
-  background: none; color: var(--ink); font: inherit; font-size: 13px;
-  text-align: left; cursor: pointer;
-}
-.menu-item:hover, .menu-item:focus-visible { background: var(--glass-strong); }
-.menu-item .mi-icon { width: 20px; text-align: center; flex-shrink: 0; }
-/* refresh spins its icon, not the whole row */
-.menu-item.spinning { animation: none; color: var(--muted); }
-.menu-item.spinning .mi-icon { display: inline-block; animation: fa-spin 0.8s linear infinite; }
-
 /* ---------- today: one hero, then a quiet list ---------- */
-.pick-hero { padding: 14px 16px; margin-bottom: 8px; }
+.pick-hero {
+  padding: 16px 18px; margin-bottom: 12px; border-radius: var(--r-lg);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 0 26px rgba(129, 140, 248, 0.14);
+}
 .pick-title { font-size: 16px; }
 .pick-reason { color: var(--muted); }
 
@@ -898,32 +877,15 @@ body:not(.studying) .chat-chips:not(.expanded) .chat-chip.test-chip { display: n
 .time-details[open] summary { color: var(--ink); }
 .time-details .time-row { margin: 8px 0 0; }
 
-/* list rows: title + one line of meta; the row itself starts it */
-.list { gap: 6px; }
-.card { padding: 10px 12px; }
+/* list rows: v0.8.11 cards; the row itself starts it, ▶ is the one gradient dot */
 .card.tappable { cursor: pointer; }
-.card .card-title {
-  font-size: 13.5px; margin-bottom: 2px;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.card .card-meta { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-side { gap: 4px; }
+.card .card-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card-side .start.start-icon {
-  width: 30px; height: 30px; padding: 0; border-radius: 50%;
-  display: grid; place-items: center; font-size: 11px;
-  background: rgba(129, 140, 248, 0.16); color: var(--accent);
+  width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; font-size: 12px;
 }
-.card:hover .start.start-icon, .card-side .start.start-icon:focus-visible { background: var(--grad); color: white; }
-.card-side .done-mini { opacity: 0; transition: opacity 0.2s, background 0.2s, color 0.2s; }
-.card:hover .done-mini, .card:focus-within .done-mini { opacity: 1; }
-@media (hover: none) { .card-side .done-mini { opacity: 1; } }
-.badge-behind { font-size: 9.5px; }
-.list-section { margin: 12px 2px 4px; }
 
 /* ---------- work: clock, current steps, coach ---------- */
-.work-ring { width: 156px; margin: 0 auto 6px; }
-.work-ring .ring { width: 156px; height: 156px; }
-.work-ring .timer-clock { font-size: 34px; }
 .timer-sub-btn {
   font: inherit; font-size: 11.5px; color: var(--muted);
   background: none; border: none; cursor: pointer;
@@ -978,27 +940,24 @@ details.files > summary:focus-visible, .time-details summary:focus-visible, .avo
    Flow mode (work view): the panel as the margin of the page.
    One step, big. A quiet clock. The coach. Everything else folded.
    ============================================================ */
-.flow .work-head { margin-bottom: 4px; }
-.flow .work-title { font-size: 13.5px; font-weight: 650; color: var(--muted); }
-.flow .work-meta { font-size: 11px; opacity: 0.8; }
-
-/* clock: one line — 12:04  ·  13 min left — over a hairline bar */
-.flow .work-ring { width: auto; margin: 6px 2px 0; }
-.flow .work-ring .ring { display: none; }
-.flow .ring-center { position: static; flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 8px; }
-.flow .work-ring .timer-clock { font-size: 20px; font-weight: 750; }
-.flow .timer-clock.dim { display: none; }
-.flow .work-ring .timer-sub { max-width: none; margin: 0; }
-.flow .ring-center .primary { margin: 0; padding: 7px 14px; font-size: 12.5px; }
-.flow-bar { height: 3px; margin: 6px 2px 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
-.flow-bar-fill { height: 100%; width: 0; background: var(--grad); border-radius: 999px; transition: width 0.9s linear; }
-.flow-bar-fill.over { background: var(--amber); }
-.flow .chunk-row { justify-content: flex-start; margin: 6px 0 4px; }
+.flow .chunk-row { justify-content: center; }
 
 /* NOW: the step you're on, as the biggest thing in the panel */
-.flow-now { margin: 18px 2px 20px; }
-.flow-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-.flow-step { font-size: 21px; font-weight: 700; line-height: 1.3; letter-spacing: -0.2px; text-wrap: pretty; }
+.flow-now {
+  margin: 4px 0 16px; padding: 16px 18px;
+  background: linear-gradient(140deg, rgba(129, 140, 248, 0.16), var(--glass));
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(129, 140, 248, 0.4); border-radius: var(--r-lg);
+  box-shadow: 0 0 26px rgba(129, 140, 248, 0.12);
+}
+.flow-now:empty { display: none; }
+.flow-label {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 2px; font-weight: 800;
+  background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+  margin-bottom: 8px;
+}
+.flow-label.flow-or { background: none; color: var(--muted); }
+.flow-step { font-size: 19px; font-weight: 700; line-height: 1.3; letter-spacing: -0.2px; text-wrap: pretty; }
 .flow-deliv { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
 .flow-deliv:empty, .flow-then:empty { display: none; }
 .flow-actions { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
@@ -1027,11 +986,6 @@ details.files > summary:focus-visible, .time-details summary:focus-visible, .avo
 .flow-more > summary { font-weight: 600; font-size: 12.5px; color: var(--muted); padding: 10px 14px; }
 .flow-more .mood-row { margin-bottom: 8px; }
 .flow-more details.files { margin-top: 10px; }
-
-/* stop / finish: present, never shouting */
-.flow .work-actions { justify-content: space-between; margin-top: 10px; }
-.flow .work-actions .ghost { flex: 0 0 auto; font-size: 12.5px; padding: 8px 14px; }
-.flow .work-actions .finish { color: var(--green); border-color: rgba(110, 231, 168, 0.3); }
 
 /* Today: the rest of the queue, one tap away */
 .more-section > summary {
