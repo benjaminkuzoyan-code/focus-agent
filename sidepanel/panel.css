@@ -1050,3 +1050,15 @@ details.files > summary:focus-visible, .time-details summary:focus-visible, .avo
 .card.is-pick { display: none; }
 .pick-actions .avoid-btn { padding: 9px 12px; font-size: 12.5px; }
 .flow-hint { padding: 4px 2px; text-align: left; }
+
+/* No "missing / overdue" treatment any more: past-due work ranks first, quietly. */
+.card.missing, .card.overdue, .card.due-soon { box-shadow: none; border-color: var(--edge); }
+
+/* NOW card with no steps yet: the student writes the first one */
+.flow-ask { font-size: 18px; }
+.flow-first {
+  width: 100%; margin-top: 12px; padding: 11px 14px; font: inherit; font-size: 14px;
+  color: var(--ink); background: var(--glass); border: 1px solid var(--edge); border-radius: var(--r-sm); outline: none;
+}
+.flow-first:focus { border-color: rgba(129, 140, 248, 0.55); }
+.flow-or { margin-top: 16px; margin-bottom: 0; }

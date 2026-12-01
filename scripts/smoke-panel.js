@@ -247,16 +247,14 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   check("boots into list view", visible("list"));
   check("no boss battle markup", !html.includes("boss-list"));
 
-  // Missing / overdue work is pinned first, in its own section, badged.
-  const behindHeader = window.document.querySelector("#today-list .list-section.behind");
-  check("missing/overdue section pinned at the top", Boolean(behindHeader) && behindHeader.textContent.includes("missing / overdue"), behindHeader?.textContent.slice(0, 50) || "(no section)");
-  const firstBadge = cards[0].querySelector(".badge-behind");
-  check("teacher-flagged MISSING item is the first card", firstBadge?.textContent === "MISSING" && cards[0].textContent.includes("Dunbar-Ortiz"), cards[0].querySelector(".card-title")?.textContent);
-  check("overdue item is badged and above everything due later", cards[1].querySelector(".badge-behind")?.textContent === "OVERDUE", cards[1].querySelector(".card-title")?.textContent);
+  // Past-due work still ranks first, but without labels, badges or a section.
+  check("teacher-flagged missing item is the first card", cards[0].textContent.includes("Dunbar-Ortiz"), cards[0].querySelector(".card-title")?.textContent);
+  check("overdue item is next, above everything due later", cards[1].textContent.includes("Unit 1 test corrections"), cards[1].querySelector(".card-title")?.textContent);
+  check("no missing/overdue section, badges or MISSING label", !window.document.querySelector("#today-list .list-section.behind, #today-list .badge-behind") && !/MISSING|OVERDUE/.test(window.document.querySelector("#view-list").textContent));
+  check("no time estimates on the list", !/~\d+ min/.test(window.document.querySelector("#view-list").textContent));
   check("the pick hero is the missing one", $("pick-title").textContent.includes("Dunbar-Ortiz"), $("pick-title").textContent);
   const fin = window.document.querySelector("#today-list .finished-section");
   check("graded + stale-overdue work sit folded at the bottom, not in the ranking", Boolean(fin) && fin.textContent.includes("(2)") && ![...cards].some((c) => c.textContent.includes("Syllabus quiz") || c.textContent.includes("Appiah")), fin?.querySelector("summary")?.textContent);
-  check("only the recent overdue item is 'behind' (3-week-old one is stale, not overdue)", [...window.document.querySelectorAll("#today-list .card .badge-behind")].length === 2, String([...window.document.querySelectorAll("#today-list .card .badge-behind")].length));
 
   // Smart Start on the first card (the missing one, with two attached links)
   cards[0].querySelector(".start").click();
@@ -264,8 +262,23 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   check("Smart Start → work view", visible("work"));
   check("Smart Start opened BOTH attached links", created.includes("https://docs.google.com/document/d/mock-worksheet/edit") && created.includes("https://en.wikipedia.org/wiki/Culture_of_Conquest"), created.join(" | "));
   check("work title set", $("work-title").textContent.length > 0, $("work-title").textContent);
+  // Simple mode writes no template checklist ("Flag the hard ones"): the NOW
+  // card asks for the student's first step instead. Seed three real ones.
+  check("no template checklist in simple mode", window.document.querySelectorAll("#steps .step").length === 0);
+  const firstInput = window.document.querySelector("#flow-now .flow-first");
+  check("NOW card asks for the first step", Boolean(firstInput));
+  firstInput.value = "read the worksheet prompt";
+  firstInput.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await sleep(100);
+  for (const t of ["answer questions 1-5", "answer questions 6-10"]) {
+    $("step-input").value = t;
+    $("step-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await sleep(60);
+  }
   const steps = window.document.querySelectorAll("#steps .step");
-  check("checklist generated", steps.length >= 3, `${steps.length} steps`);
+  check("student's steps make the checklist", steps.length === 3, `${steps.length} steps`);
+  check("NOW card shows step 1", $("flow-now").textContent.includes("read the worksheet prompt"));
+  check("no time estimates in the work view", !/~\d+ min|about \d+ min/.test($("work-meta").textContent + $("flow-now").textContent + $("steps").textContent));
   const msgs = window.document.querySelectorAll("#work-messages .msg");
   check("coach opened with a setup message", msgs.length >= 1, `${msgs.length} msgs`);
   check("assignment tab opened", created.length >= 1, created[0] || "");
