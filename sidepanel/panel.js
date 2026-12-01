@@ -83,10 +83,10 @@ document.querySelectorAll(".dock .tab").forEach((b) =>
 $("highlight-btn").addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url) return;
-  const btn = $("highlight-btn");
+  const icon = $("highlight-btn").querySelector(".mi-icon");
   const flash = (txt) => {
-    btn.textContent = txt;
-    setTimeout(() => (btn.textContent = "🖍"), 2200);
+    icon.textContent = txt;
+    setTimeout(() => (icon.textContent = "🖍"), 2200);
   };
   if (/^chrome:|^chrome-extension:\/\/(?!.*viewer\/pdfjs)/.test(tab.url) && !tab.url.includes("/viewer/pdfjs/")) return flash("✕");
   // Google Docs draws on a canvas (no text selection), and images have no
@@ -163,6 +163,8 @@ function applyRoleUI() {
   if (modeRow) modeRow.hidden = !dev; // the server forces tutor for everyone else anyway
   const devRow = $("dev-mode-row");
   if (devRow) devRow.hidden = !dev;   // students never see a "developer mode" row at all
+  const devFold = $("dev-fold");
+  if (devFold) devFold.hidden = !dev; // …nor an empty "Developer" group
   document.body.classList.toggle("dev", devAllowed());
 }
 
@@ -231,14 +233,14 @@ async function loadAssignments(retried = false) {
   snapshot = await FA.loadSnapshot();
   const cache = await FA.store.getCachedAssignments();
   const why = disconnected
-    ? `${diag[0]}, ${disconnected} not connected — refresh a portal tab, then hit ↻`
+    ? `${diag[0]}, ${disconnected} not connected — refresh a portal tab, then ⋯ → Reload assignments`
     : diag.slice(0, 3).join("; ");
   console.warn("[Focus Agent] panel: no live portal data.", why);
   lastDiag = why;
   if (cache?.items?.length) {
     assignments = cache.items;
     const at = new Date(cache.fetchedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    sourceNotice = `This list is from ${at} and might be out of date — reload your school tab, then tap ↻.`;
+    sourceNotice = `This list is from ${at} and might be out of date — reload your school tab, then ⋯ → Reload assignments.`;
   } else {
     assignments = [];
     sourceNotice = "Nothing connected yet — see the steps below.";
@@ -326,6 +328,19 @@ function dueLabel(a) {
   return `due ${new Date(a.dueDate).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`;
 }
 
+/** Compact due label for list rows: "Thu", "tomorrow", "was due Nov 26". */
+function shortDue(a) {
+  if (!a.dueDate) return a.missing ? "missing" : "no due date";
+  const d = new Date(a.dueDate);
+  const h = FA.hoursUntil(a.dueDate);
+  if (a.missing || h < 0 || a.overdue) return `was due ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  if (days <= 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: "short" });
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 /** The three steps a first-timer needs, with the actual buttons inline. */
 function renderFirstRun(list) {
   const card = document.createElement("div");
@@ -410,8 +425,8 @@ function renderList(meta = {}) {
   if (behind.length) {
     const nMissing = behind.filter((a) => a.missing).length;
     sectionHeader(
-      `⚠️ ${behind.length} missing / overdue`,
-      nMissing ? `${nMissing} marked missing by a teacher — zeros until they're in. Clear these first.` : "Past due and not turned in. Clear these first.",
+      `${behind.length} missing / overdue`,
+      nMissing ? "zeros until they're in" : "clear these first",
       "behind"
     );
   }
@@ -432,7 +447,7 @@ function renderList(meta = {}) {
         </div>
         <div class="card-side">
           ${steps.length ? `<span class="progress-pill" title="checklist progress">${done}/${steps.length}</span>` : ""}
-          <button class="start" title="Open what you need, park what you don't, start the clock">▶ Smart Start</button>
+          <button class="start start-icon" title="Smart Start: open what you need, park what you don't, start the clock">▶</button>
           <button class="done-mini" title="Already finished this">✓</button>
         </div>
       </div>`;
@@ -443,10 +458,14 @@ function renderList(meta = {}) {
       badge.textContent = a.missing ? "MISSING" : "OVERDUE";
       card.querySelector(".card-title").prepend(badge);
     }
-    card.querySelector(".card-meta").textContent =
-      `${a.course} · ${dueLabel(a)} · ~${a.estMin} min` + (a.points ? ` · ${a.points} pts` : "");
-    card.querySelector(".start").addEventListener("click", () => smartStart(a));
-    card.querySelector(".done-mini").addEventListener("click", async () => {
+    card.querySelector(".card-meta").textContent = `${a.course} · ${shortDue(a)} · ~${a.estMin} min`;
+    card.title = `${a.title}\n${a.course} · ${dueLabel(a)} · ~${a.estMin} min` + (a.points ? ` · ${a.points} pts` : "");
+    card.querySelector(".start").setAttribute("aria-label", `Smart Start: ${a.title}`);
+    card.querySelector(".start").addEventListener("click", (e) => { e.stopPropagation(); smartStart(a); });
+    card.classList.add("tappable");
+    card.addEventListener("click", (e) => { if (!e.target.closest("button")) smartStart(a); });
+    card.querySelector(".done-mini").addEventListener("click", async (e) => {
+      e.stopPropagation();
       await FA.store.markDone(a.id);
       await FA.store.addQuestEvent(a, a.estMin);
       await refreshAll();
@@ -520,6 +539,9 @@ function renderFinished(list, meta = {}) {
 async function setTimeBudget(min) {
   timeBudget = min;
   document.querySelectorAll(".time-chip").forEach((c) => c.classList.toggle("active", Number(c.dataset.min) === min));
+  const chosen = document.querySelector(`.time-chip[data-min="${min}"]`);
+  $("time-summary").textContent = min && chosen ? `Tonight: ${chosen.textContent}` : "Short on time tonight?";
+  if (min) $("time-details").open = true;
   const wrap = $("plan-inline");
   if (!min) {
     wrap.classList.add("hidden");
@@ -574,9 +596,12 @@ function renderAvoidance(meta, sessions) {
   }
   const { assignment, daysVisible, overdue } = avoided[0];
   card.classList.remove("hidden");
+  const onHero = $("pick-hero").dataset.id === assignment.id && !$("pick-hero").classList.contains("hidden");
+  const what = onHero ? "This one" : `"${assignment.title}"`;
   $("avoid-text").textContent = overdue
-    ? `"${assignment.title}" slipped past its due date without a single session. That usually means it feels too big — not that you don't care. Smallest possible start?`
-    : `"${assignment.title}" has been sitting there ${daysVisible} day${daysVisible > 1 ? "s" : ""} and you haven't touched it. Usually that means it feels too big. Let's shrink it.`;
+    ? `${what} slipped past its due date untouched. Feels too big?`
+    : `${what} has sat ${daysVisible} day${daysVisible > 1 ? "s" : ""} untouched. Feels too big?`;
+  $("avoid-text").title = "Usually that means it feels too big, not that you don't care. Shrink it to two minutes.";
   $("avoid-micro").onclick = () => smartStart(assignment, 2);
 }
 
@@ -1179,6 +1204,8 @@ async function saveFiles() {
 function renderFiles() {
   const list = $("files-list");
   list.innerHTML = "";
+  const n = current?.files?.length || 0;
+  $("files-summary").textContent = n ? `📎 Files for the coach · ${n}` : "📎 Add files for the coach";
   if (!current) return;
   for (const f of current.files) {
     const chip = document.createElement("span");
@@ -2044,9 +2071,9 @@ function renderCards(el, cards) {
  * ------------------------------------------------------------------ */
 async function snapScreen({ question = "" } = {}) {
   if (!current) {
-    const b = $("snap-btn");
-    b.textContent = "open an assignment first";
-    setTimeout(() => (b.textContent = "📸"), 2200);
+    const label = $("snap-btn").querySelector(".mi-label");
+    label.textContent = "Open an assignment first";
+    setTimeout(() => (label.textContent = "Screenshot part of the page"), 2200);
     return;
   }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -3521,7 +3548,7 @@ function renderClasses() {
   weekList.innerHTML = "";
 
   if (!snapshot) {
-    classList.innerHTML = '<div class="empty-note">No portal data yet. Open your school portal with the extension on, then hit ↻.</div>';
+    classList.innerHTML = '<div class="empty-note">No portal data yet. Open your school portal with the extension on, then ⋯ → Reload assignments.</div>';
     return;
   }
 
@@ -3785,6 +3812,39 @@ $("more-btn").addEventListener("click", async () => {
   } else showView("more");
 });
 $("refresh-btn").addEventListener("click", reloadFromPortal);
+
+/* The ⋯ tools menu. It stays open after a tap so each tool's ✓ / ✕ shows;
+   a click elsewhere or Escape closes it. */
+{
+  const btn = $("menu-btn");
+  const menu = $("header-menu");
+  const setOpen = (open) => {
+    menu.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", String(open));
+    btn.classList.toggle("active", open);
+  };
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setOpen(menu.classList.contains("hidden"));
+  });
+  document.addEventListener("click", (e) => {
+    if (!menu.classList.contains("hidden") && !e.target.closest(".menu-wrap")) setOpen(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !menu.classList.contains("hidden")) {
+      setOpen(false);
+      btn.focus();
+    }
+  });
+}
+
+/* The line under the clock opens the sitting-length chips (5 · 10 · … 25). */
+$("work-chunk").addEventListener("click", () => {
+  const row = $("chunk-row");
+  if (!$("chunk-chips").children.length) return; // no clock running → nothing to change
+  const open = row.classList.toggle("collapsed") === false;
+  $("work-chunk").setAttribute("aria-expanded", String(open));
+});
 document.querySelectorAll(".time-chip").forEach((c) => c.addEventListener("click", () => setTimeBudget(Number(c.dataset.min))));
 
 $("work-back").addEventListener("click", () => showView("list"));
@@ -4004,7 +4064,7 @@ async function applyBuildFlag() {
     const { build } = await res.json();
     if (build !== "friends") return;
     document.body.classList.add("friends-build");
-    document.querySelectorAll(".dev, #dev-mode-row, #dev-badge").forEach((el) => el.remove());
+    document.querySelectorAll(".dev, #dev-mode-row, #dev-badge, #dev-fold").forEach((el) => el.remove());
     $("mode-select")?.closest(".settings-row")?.remove();
     const s = await FA.store.getSettings();
     if (s.devMode || s.autopilot || s.autoDone || s.nightlyPlan) await FA.store.setSettings({ devMode: false, autopilot: false, autoDone: false, nightlyPlan: false });
