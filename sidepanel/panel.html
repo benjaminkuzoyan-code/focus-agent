@@ -91,8 +91,13 @@
       <div id="today-list" class="list"></div>
     </section>
 
-    <!-- ============ STATE B: WORKING (Smart Start) ============ -->
-    <section id="view-work" class="view">
+    <!-- ============ STATE B: WORKING (Smart Start) — flow mode ============ -->
+    <!--
+      The panel is the margin of the student's page, not a dashboard:
+      the one step to do now, a quiet clock, the coach. Everything else
+      (whole checklist, files, mood, sitting length) is one fold away.
+    -->
+    <section id="view-work" class="view flow">
       <div class="work-head">
         <button id="work-back" class="chip chip-btn" title="Back to the list — the clock keeps running">◂</button>
         <div class="work-title-wrap">
@@ -100,7 +105,9 @@
           <div id="work-meta" class="work-meta"></div>
         </div>
       </div>
-      <!-- The clock: a ring you can't miss. No session → the ring IS the start button. -->
+
+      <!-- The clock, as a quiet line: elapsed · time left. The ring SVG stays
+           for the tick code but is hidden; the bar under it shows progress. -->
       <div class="ring-wrap work-ring">
         <svg class="ring" viewBox="0 0 220 220" aria-hidden="true">
           <defs>
@@ -118,6 +125,7 @@
           <button id="ring-start" class="primary pulse hidden" title="Start the clock on this assignment">▶ start</button>
         </div>
       </div>
+      <div class="flow-bar" aria-hidden="true"><div id="flow-bar-fill" class="flow-bar-fill"></div></div>
       <!-- Ramp: the coach proposes this sitting's length from your history.
            Hidden until you tap the line under the clock. -->
       <div id="chunk-row" class="chunk-row collapsed">
@@ -125,33 +133,8 @@
         <span id="chunk-why" class="chunk-why"></span>
       </div>
 
-      <!-- Feeling check-in: one optional tap; dread changes the coaching -->
-      <div id="mood-row" class="mood-row hidden">
-        <span class="mood-q">how's this one feel?</span>
-        <button class="mood" data-mood="good" title="feeling fine">😃</button>
-        <button class="mood" data-mood="meh" title="whatever">😐</button>
-        <button class="mood" data-mood="dread" title="dreading it">😬</button>
-        <button class="mood mood-skip" data-mood="skip" title="skip">✕</button>
-      </div>
-      <div id="mood-response" class="mood-response hidden"></div>
-
-      <!-- Files the coach can see for THIS assignment — the memory that
-           survives switching tabs. Drop files here, or add the current tab. -->
-      <details id="files" class="files">
-        <summary class="files-head"><span id="files-summary">📎 Files for the coach</span></summary>
-        <div id="files-list" class="files-list"></div>
-        <div class="files-actions">
-          <button id="files-add-tab" class="mini-btn" title="Attach the page/doc/PDF in the active tab">+ this tab</button>
-          <button id="files-add-local" class="mini-btn" title="Attach a file from your computer (PDF, text)">+ file</button>
-        </div>
-        <input type="file" id="files-input" accept=".pdf,.txt,.md,.csv,text/plain,application/pdf" multiple class="hidden" />
-      </details>
-
-      <!-- The breakdown, as a checklist you can edit -->
-      <div id="steps" class="steps"></div>
-      <div class="step-add">
-        <input type="text" id="step-input" placeholder="+ add a step" autocomplete="off" />
-      </div>
+      <!-- NOW: the one step. Rendered from the checklist; "Next step" ticks it there. -->
+      <div id="flow-now" class="flow-now"></div>
 
       <!-- The coach, scoped to THIS assignment -->
       <div id="work-messages" class="chat-messages work-messages"></div>
@@ -188,9 +171,43 @@
         <input type="text" id="work-input" placeholder="ask the coach about this…" autocomplete="off" />
         <button id="work-send" class="chat-send" title="send">➤</button>
       </div>
+
+      <details id="flow-more" class="fold flow-more">
+        <summary id="flow-more-summary">All steps &amp; files</summary>
+        <div class="fold-body">
+      <!-- Feeling check-in: one optional tap; dread changes the coaching -->
+      <div id="mood-row" class="mood-row hidden">
+        <span class="mood-q">how's this one feel?</span>
+        <button class="mood" data-mood="good" title="feeling fine">😃</button>
+        <button class="mood" data-mood="meh" title="whatever">😐</button>
+        <button class="mood" data-mood="dread" title="dreading it">😬</button>
+        <button class="mood mood-skip" data-mood="skip" title="skip">✕</button>
+      </div>
+      <div id="mood-response" class="mood-response hidden"></div>
+
+      <!-- The breakdown, as a checklist you can edit -->
+      <div id="steps" class="steps"></div>
+      <div class="step-add">
+        <input type="text" id="step-input" placeholder="+ add a step" autocomplete="off" />
+      </div>
+
+      <!-- Files the coach can see for THIS assignment — the memory that
+           survives switching tabs. Drop files here, or add the current tab. -->
+      <details id="files" class="files">
+        <summary class="files-head"><span id="files-summary">📎 Files for the coach</span></summary>
+        <div id="files-list" class="files-list"></div>
+        <div class="files-actions">
+          <button id="files-add-tab" class="mini-btn" title="Attach the page/doc/PDF in the active tab">+ this tab</button>
+          <button id="files-add-local" class="mini-btn" title="Attach a file from your computer (PDF, text)">+ file</button>
+        </div>
+        <input type="file" id="files-input" accept=".pdf,.txt,.md,.csv,text/plain,application/pdf" multiple class="hidden" />
+      </details>
+        </div>
+      </details>
+
       <div class="work-actions">
-        <button id="work-done" class="primary">done ✓</button>
-        <button id="work-stop" class="ghost" title="Stop for now — time is logged, the assignment stays">stop</button>
+        <button id="work-stop" class="ghost" title="Stop for now — time is logged, the assignment stays">stop for now</button>
+        <button id="work-done" class="ghost finish" title="Turned it in? Finish and log it">finish ✓</button>
       </div>
     </section>
 

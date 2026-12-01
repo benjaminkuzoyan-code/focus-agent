@@ -973,3 +973,80 @@ details.files > summary:focus-visible, .time-details summary:focus-visible, .avo
 
 .work-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-input-row input { flex: 1; min-width: 0; }
+
+/* ============================================================
+   Flow mode (work view): the panel as the margin of the page.
+   One step, big. A quiet clock. The coach. Everything else folded.
+   ============================================================ */
+.flow .work-head { margin-bottom: 4px; }
+.flow .work-title { font-size: 13.5px; font-weight: 650; color: var(--muted); }
+.flow .work-meta { font-size: 11px; opacity: 0.8; }
+
+/* clock: one line — 12:04  ·  13 min left — over a hairline bar */
+.flow .work-ring { width: auto; margin: 6px 2px 0; }
+.flow .work-ring .ring { display: none; }
+.flow .ring-center { position: static; flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 8px; }
+.flow .work-ring .timer-clock { font-size: 20px; font-weight: 750; }
+.flow .timer-clock.dim { display: none; }
+.flow .work-ring .timer-sub { max-width: none; margin: 0; }
+.flow .ring-center .primary { margin: 0; padding: 7px 14px; font-size: 12.5px; }
+.flow-bar { height: 3px; margin: 6px 2px 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.flow-bar-fill { height: 100%; width: 0; background: var(--grad); border-radius: 999px; transition: width 0.9s linear; }
+.flow-bar-fill.over { background: var(--amber); }
+.flow .chunk-row { justify-content: flex-start; margin: 6px 0 4px; }
+
+/* NOW: the step you're on, as the biggest thing in the panel */
+.flow-now { margin: 18px 2px 20px; }
+.flow-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.flow-step { font-size: 21px; font-weight: 700; line-height: 1.3; letter-spacing: -0.2px; text-wrap: pretty; }
+.flow-deliv { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+.flow-deliv:empty, .flow-then:empty { display: none; }
+.flow-actions { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.flow-next { padding: 11px 20px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.flow-smaller {
+  background: none; border: none; color: var(--muted); font: inherit; font-size: 12.5px;
+  cursor: pointer; padding: 4px 2px; text-decoration: underline; text-underline-offset: 3px;
+  text-decoration-color: rgba(154, 160, 180, 0.4);
+}
+.flow-smaller:hover { color: var(--ink); }
+.flow-then { font-size: 12.5px; color: var(--muted); margin-top: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .flow-now.advanced { animation: flowIn 0.38s cubic-bezier(0.2, 0.9, 0.3, 1); }
+  @keyframes flowIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+  }
+}
+
+/* coach: quieter, scrolls in its own space */
+.flow .work-messages { max-height: 38vh; }
+.flow .chat-chips { margin-top: 2px; }
+
+/* the fold with the full checklist, files, mood */
+.flow-more { margin-top: 14px; }
+.flow-more > summary { font-weight: 600; font-size: 12.5px; color: var(--muted); padding: 10px 14px; }
+.flow-more .mood-row { margin-bottom: 8px; }
+.flow-more details.files { margin-top: 10px; }
+
+/* stop / finish: present, never shouting */
+.flow .work-actions { justify-content: space-between; margin-top: 10px; }
+.flow .work-actions .ghost { flex: 0 0 auto; font-size: 12.5px; padding: 8px 14px; }
+.flow .work-actions .finish { color: var(--green); border-color: rgba(110, 231, 168, 0.3); }
+
+/* Today: the rest of the queue, one tap away */
+.more-section > summary {
+  list-style: none; cursor: pointer; padding: 8px 4px;
+  font-size: 12.5px; color: var(--muted);
+}
+.more-section > summary::-webkit-details-marker { display: none; }
+.more-section > summary::before { content: "▸ "; }
+.more-section[open] > summary::before { content: "▾ "; }
+.more-section > summary:hover { color: var(--ink); }
+.more-body { margin-top: 2px; }
+.flow-next:focus-visible, .flow-smaller:focus-visible, .more-section > summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+/* the pick lives in the hero, so its list row steps aside */
+.card.is-pick { display: none; }
+.pick-actions .avoid-btn { padding: 9px 12px; font-size: 12.5px; }
+.flow-hint { padding: 4px 2px; text-align: left; }
