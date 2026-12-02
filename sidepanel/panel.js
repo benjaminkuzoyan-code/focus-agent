@@ -370,7 +370,7 @@ function renderHero({ assignment, reason }, fromClaude) {
   if (!assignment) return hero.classList.add("hidden");
   hero.classList.remove("hidden");
   $("pick-title").textContent = assignment.title;
-  $("pick-meta").textContent = `${assignment.course} · ${dueLabel(assignment)}`;
+  $("pick-meta").textContent = `${assignment.course} · ${dueLabel(assignment)}` + (assignment.points ? ` · ${assignment.points} pts` : "");
   $("pick-reason").textContent = `${fromClaude ? "🧠 " : ""}${reason}`;
   $("pick-start").onclick = () => smartStart(assignment);
   $("pick-done").onclick = async () => {
@@ -380,6 +380,7 @@ function renderHero({ assignment, reason }, fromClaude) {
   };
   hero.dataset.id = assignment.id;
   document.querySelectorAll("#today-list .card[data-id]").forEach((c) => c.classList.toggle("is-pick", c.dataset.id === assignment.id));
+  if (lastAvoidArgs) renderAvoidance(...lastAvoidArgs); // the coach upgraded the pick → "try 2 min" must not keep the old target
 }
 
 function renderList(meta = {}) {
@@ -443,12 +444,17 @@ function renderList(meta = {}) {
         </div>
       </div>`;
     card.querySelector(".card-title").textContent = a.title;
-    card.querySelector(".card-meta").textContent = `${a.course} · ${shortDue(a)}`;
+    card.querySelector(".card-meta").textContent = `${a.course} · ${shortDue(a)}` + (a.points ? ` · ${a.points} pts` : "");
     card.title = `${a.title}\n${a.course} · ${dueLabel(a)}`;
     card.querySelector(".start").setAttribute("aria-label", `Smart Start: ${a.title}`);
     card.querySelector(".start").addEventListener("click", (e) => { e.stopPropagation(); smartStart(a); });
     card.classList.add("tappable");
-    card.addEventListener("click", (e) => { if (!e.target.closest("button")) smartStart(a); });
+    card.addEventListener("click", async (e) => {
+      if (e.target.closest("button") || String(window.getSelection?.() || "")) return;
+      const running = await FA.store.getActiveSession();
+      if (running && running.assignmentId !== a.id) return; // switching mid-session takes the ▶ button
+      smartStart(a);
+    });
     card.querySelector(".done-mini").addEventListener("click", async (e) => {
       e.stopPropagation();
       await FA.store.markDone(a.id);
@@ -572,7 +578,9 @@ async function setTimeBudget(min) {
 }
 
 /* Avoidance detection — a friend noticing, never a guilt trip. */
+let lastAvoidArgs = null;
 function renderAvoidance(meta, sessions) {
+  lastAvoidArgs = [meta, sessions];
   const card = $("avoid-card");
   const avoided = FA.findAvoided(ranked, meta, sessions);
   if (!avoided.length) {
@@ -949,8 +957,9 @@ async function enterWork(assignment) {
       .then(async (steps) => {
         if (current?.assignment.id !== assignment.id) return;
         current.stepsLoading = false;
-        // The student started their own list meanwhile → keep theirs.
-        if (current.steps.length || !steps?.length) return renderFlowNow();
+        // The student started their own list (or is typing one) meanwhile → keep theirs.
+        const draft = $("flow-now").querySelector(".flow-first")?.value.trim();
+        if (current.steps.length || draft || !steps?.length) return renderFlowNow();
         current.steps = steps;
         renderSteps();
         await saveSteps();
@@ -1021,14 +1030,13 @@ async function restoreClock() {
     ring.style.strokeDashoffset = (RING_C * (1 - pct / 100)).toFixed(1);
     ring.classList.toggle("overtime", elapsed > chunk && !session.idleAskAt);
     ring.classList.toggle("idle", Boolean(session.idleAskAt));
-    const stepTag = ""; // flow mode: the NOW card shows the step (was "· step n/N")
     $("work-chunk").textContent = session.idleAskAt
       ? "still there? tap anything"
       : session.mode === "paper"
-        ? "paper mode — still stops at the planned end" + stepTag
+        ? "paper mode — still stops at the planned end"
         : elapsed <= chunk
-          ? `${Math.ceil((chunk - elapsed) / 60)} min left${stepTag}`
-          : `time ⏰ — keep going or stop?${stepTag}`;
+          ? `${Math.ceil((chunk - elapsed) / 60)} min left`
+          : `time ⏰ — keep going or stop?`;
     // Planned end → the one "keep going?" ask, then a hard stop (see onTimeUp).
     if (elapsed >= chunk && !checkpointFired && !session.timeUpAt) {
       checkpointFired = true;
@@ -1121,13 +1129,13 @@ async function onTimeUp(session) {
   const done = current?.steps.filter((s) => s.done).length || 0;
   const total = current?.steps.length || 0;
   const head = `⏰ ${fresh.plannedMin} min — that's the sitting.${total ? ` ${done}/${total} steps.` : ""}`;
-  const body = cur ? `Keep going on “${cur.text}”, or stop here?` : "Everything on the list is checked — done?";
+  const body = cur ? `Keep going on “${cur.text}”, or stop here?` : total ? "Everything on the list is checked — done?" : "Keep going, or stop here?";
   await pushCoach(`${head} ${body}`, {
     kind: "timeup",
     actions: [
       { label: "+5 min", cmd: "more5" },
       { label: "+10 min", cmd: "more10" },
-      { label: cur ? "done ✓" : "finish ✓", cmd: "finish" },
+      { label: cur || !total ? "done ✓" : "finish ✓", cmd: "finish" },
       { label: "stop", cmd: "stop-now" },
     ],
   });
@@ -1199,7 +1207,7 @@ function renderFiles() {
   list.innerHTML = "";
   const n = current?.files?.length || 0;
   $("files-summary").textContent = n ? `📎 Files for the coach · ${n}` : "📎 Add files for the coach";
-  renderFlowNow();
+  renderFlowSummary();
   if (!current) return;
   for (const f of current.files) {
     const chip = document.createElement("span");
@@ -1479,13 +1487,6 @@ function renderSteps() {
       s.doneAt = s.done ? Date.now() : null;
       renderSteps();
       await saveSteps();
-      if (s.done && current.steps.every((x) => x.done)) {
-        await pushCoach("Every step is checked. Turned in?", {
-          kind: "checkpoint",
-          auto: true,
-          actions: [{ label: "finish ✓", cmd: "finish" }, { label: "something's left", cmd: "add-step" }],
-        });
-      }
     });
     const textEl = row.querySelector(".step-text");
     textEl.addEventListener("blur", async () => {
@@ -1533,22 +1534,43 @@ function flowStepInput(placeholder) {
  * exactly as before.
  */
 let flowLastIndex = -1;
+/** The fold's summary line: "All 4 steps · 2 files". */
+function renderFlowSummary() {
+  const nSteps = current?.steps?.length || 0;
+  const nFiles = current?.files?.length || 0;
+  $("flow-more-summary").textContent =
+    (nSteps > 1 ? `All ${nSteps} steps` : "Steps") + (nFiles ? ` · ${nFiles} file${nFiles > 1 ? "s" : ""}` : " & files");
+}
 function renderFlowNow() {
   const el = $("flow-now");
   if (!el) return;
+  // A re-render (a file finished attaching, the coach's steps landed) must not
+  // eat what the student is typing into the card's own step box.
+  const typing = el.querySelector(".flow-first");
+  const draft = typing ? { value: typing.value, focused: document.activeElement === typing } : null;
+  renderFlowNowInner(el);
+  const box = el.querySelector(".flow-first");
+  if (draft && box) {
+    box.value = draft.value;
+    if (draft.focused) box.focus();
+  }
+}
+function renderFlowNowInner(el) {
   el.innerHTML = "";
+  renderFlowSummary();
   if (!current) return;
   const steps = current.steps;
-  const nFiles = current.files?.length || 0;
-  $("flow-more-summary").textContent =
-    (steps.length > 1 ? `All ${steps.length} steps` : "Steps") + (nFiles ? ` · ${nFiles} file${nFiles > 1 ? "s" : ""}` : " & files");
   if (!steps.length) {
-    if (current.stepsLoading) {
-      el.innerHTML = '<div class="flow-label">Reading the instructions…</div>';
-      return;
-    }
+    // The student can always type their own first step; with a coach code the
+    // coach's steps replace this only if they haven't typed one by then.
     el.innerHTML = `<div class="flow-step flow-ask">What's the first thing you'll do?</div>`;
     el.appendChild(flowStepInput("e.g. read the prompt, open the worksheet"));
+    if (current.stepsLoading) {
+      const note = document.createElement("div");
+      note.className = "flow-then";
+      note.textContent = "The coach is reading the instructions…";
+      el.appendChild(note);
+    }
     return;
   }
   const i = steps.findIndex((x) => !x.done);
@@ -3469,7 +3491,7 @@ $("photo-input").addEventListener("change", async (e) => {
   await saveSteps();
   const n = r.stepsDone.length;
   await pushCoach(`📷 ${n ? `checked ${n} step${n > 1 ? "s" : ""} from your photo. ` : "nothing on the list is visibly finished yet. "}${r.feedback}`, { kind: "dev" });
-  if (current.steps.every((s) => s.done)) {
+  if (current.steps.length && current.steps.every((s) => s.done)) {
     await pushCoach("That's everything. Turned in?", { kind: "checkpoint", auto: true, actions: [{ label: "finish ✓", cmd: "finish" }] });
   }
 });
@@ -3553,10 +3575,6 @@ async function renderDone(a, record, done) {
   const spent = record?.actualMin || 0;
   const bits = [`${spent} min this sitting`];
   if (record?.idleMin) bits.push(`${record.idleMin} quiet min not counted`);
-  if (done && a) {
-    // Remember the guess with the assignment so calibration can use it later.
-    await FA.store.patchAssignmentMeta(a.id, { estMin: a.estMin, course: a.course });
-  }
   $("done-stats").textContent = bits.join(" · ");
 
   const deb = $("done-debrief");

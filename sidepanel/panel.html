@@ -127,6 +127,16 @@
       <!-- NOW: the one step. Rendered from the checklist; "Next step" ticks it there. -->
       <div id="flow-now" class="flow-now"></div>
 
+      <!-- Feeling check-in: one optional tap, shown once per sitting until answered; dread changes the coaching -->
+      <div id="mood-row" class="mood-row hidden">
+        <span class="mood-q">how's this one feel?</span>
+        <button class="mood" data-mood="good" title="feeling fine">😃</button>
+        <button class="mood" data-mood="meh" title="whatever">😐</button>
+        <button class="mood" data-mood="dread" title="dreading it">😬</button>
+        <button class="mood mood-skip" data-mood="skip" title="skip">✕</button>
+      </div>
+      <div id="mood-response" class="mood-response hidden"></div>
+
       <!-- The coach, scoped to THIS assignment -->
       <div id="work-messages" class="chat-messages work-messages"></div>
       <!-- Three chips you actually reach for (four on a test), everything else behind ⋯ -->
@@ -166,15 +176,7 @@
       <details id="flow-more" class="fold flow-more">
         <summary id="flow-more-summary">All steps &amp; files</summary>
         <div class="fold-body">
-      <!-- Feeling check-in: one optional tap; dread changes the coaching -->
-      <div id="mood-row" class="mood-row hidden">
-        <span class="mood-q">how's this one feel?</span>
-        <button class="mood" data-mood="good" title="feeling fine">😃</button>
-        <button class="mood" data-mood="meh" title="whatever">😐</button>
-        <button class="mood" data-mood="dread" title="dreading it">😬</button>
-        <button class="mood mood-skip" data-mood="skip" title="skip">✕</button>
-      </div>
-      <div id="mood-response" class="mood-response hidden"></div>
+
 
       <!-- The breakdown, as a checklist you can edit -->
       <div id="steps" class="steps"></div>
