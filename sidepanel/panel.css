@@ -421,12 +421,12 @@ select {
 .chat-chip.secondary-lite { opacity: 0.6; }
 .chat-chip.secondary-lite:hover { opacity: 1; }
 .chat-input-row { display: flex; gap: 7px; padding-top: 4px; }
-#chat-input {
+#chat-input, #work-input {
   flex: 1; background: var(--glass); border: 1px solid var(--edge);
   color: var(--ink); border-radius: 999px; padding: 10px 16px; font-size: 13px; outline: none;
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
 }
-#chat-input:focus { border-color: rgba(129, 140, 248, 0.55); box-shadow: 0 0 14px rgba(129, 140, 248, 0.15); }
+#chat-input:focus, #work-input:focus { border-color: rgba(129, 140, 248, 0.55); box-shadow: 0 0 14px rgba(129, 140, 248, 0.15); }
 .chat-send {
   background: var(--grad); color: white; border: none; border-radius: 50%;
   width: 40px; height: 40px; font-size: 15px; cursor: pointer;
@@ -831,3 +831,188 @@ body:not(.studying) .chat-chips:not(.expanded) .chat-chip.test-chip { display: n
 .first-run details { margin-top: 10px; color: var(--muted); font-size: 12px; }
 .first-run summary { cursor: pointer; }
 .first-run .why { margin-top: 6px; white-space: pre-wrap; font-size: 11.5px; }
+
+/* ============================================================
+   Declutter pass (v0.9): same Soft Glass look, far fewer things
+   asking for attention at once. One bright button per screen;
+   everything secondary is a quiet row or a fold you open.
+   ============================================================ */
+
+/* ---------- today: one hero, then a quiet list ---------- */
+.pick-hero {
+  padding: 16px 18px; margin-bottom: 12px; border-radius: var(--r-lg);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 0 26px rgba(129, 140, 248, 0.14);
+}
+.pick-title { font-size: 16px; }
+.pick-reason { color: var(--muted); }
+
+.avoid-card {
+  display: flex; align-items: center; gap: 10px;
+  padding: 2px 4px 0; margin: 0 0 8px;
+  background: none; border: none; border-radius: 0;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  font-size: 12.5px; color: var(--muted); line-height: 1.4;
+}
+.avoid-card #avoid-text { flex: 1; min-width: 0; }
+.avoid-btn {
+  flex-shrink: 0; font: inherit; font-size: 12px; cursor: pointer;
+  padding: 4px 10px; border-radius: 999px;
+  background: rgba(252, 211, 77, 0.1); color: var(--amber);
+  border: 1px solid rgba(252, 211, 77, 0.3);
+}
+.avoid-btn:hover { background: rgba(252, 211, 77, 0.2); }
+
+.forecast-headline { padding: 0 4px 8px; font-size: 11.5px; }
+.forecast-headline:empty { display: none; }
+
+.time-details { margin: 0 2px 10px; }
+.time-details summary {
+  cursor: pointer; list-style: none; display: inline-block;
+  font-size: 12px; color: var(--muted); padding: 2px 0;
+}
+.time-details summary::-webkit-details-marker { display: none; }
+.time-details summary::before { content: "⏱ "; }
+.time-details summary:hover { color: var(--ink); }
+.time-details[open] summary { color: var(--ink); }
+.time-details .time-row { margin: 8px 0 0; }
+
+/* list rows: v0.8.11 cards; the row itself starts it, ▶ is the one gradient dot */
+.card.tappable { cursor: pointer; }
+.card .card-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card-side .start.start-icon {
+  width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; font-size: 12px;
+}
+
+/* ---------- work: clock, current steps, coach ---------- */
+.timer-sub-btn {
+  font: inherit; font-size: 11.5px; color: var(--muted);
+  background: none; border: none; cursor: pointer;
+  padding: 2px 6px; border-radius: 999px;
+}
+.timer-sub-btn:hover { color: var(--ink); background: var(--glass); }
+.chunk-row { justify-content: center; margin: 0 0 10px; }
+.chunk-row.collapsed { display: none; }
+
+details.files { padding: 0; border-style: solid; }
+details.files > summary {
+  list-style: none; cursor: pointer; padding: 8px 12px;
+  text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600;
+}
+details.files > summary::-webkit-details-marker { display: none; }
+details.files > summary::after { content: "▸"; color: var(--muted); transition: transform 0.2s; }
+details.files[open] > summary::after { transform: rotate(90deg); }
+details.files[open] > summary { padding-bottom: 2px; }
+details.files .files-list { margin: 4px 12px 0; }
+details.files .files-actions { margin: 8px 12px 10px; }
+
+/* ---------- folds: You patterns + settings groups ---------- */
+.fold { margin: 0 0 8px; border: 1px solid var(--edge); border-radius: var(--r-md); background: var(--glass); }
+.fold > summary {
+  list-style: none; cursor: pointer; padding: 12px 14px;
+  display: flex; justify-content: space-between; align-items: center;
+  font-weight: 700; font-size: 13.5px;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "▸"; color: var(--muted); transition: transform 0.2s; }
+.fold[open] > summary::after { transform: rotate(90deg); }
+.fold > summary:hover { background: var(--glass-strong); border-radius: var(--r-md); }
+.fold-body { padding: 0 12px 12px; }
+.fold-body > p.muted { margin: 0 2px 10px; line-height: 1.5; }
+.fold-body .settings { margin-bottom: 8px; }
+.fold-body .chart-box { margin-top: 8px; }
+#view-more .fold:first-child { margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .fold > summary::after, details.files > summary::after { transition: none; }
+}
+
+/* keyboard focus stays visible everywhere we added a control */
+.menu-item:focus-visible, .timer-sub-btn:focus-visible, .fold > summary:focus-visible,
+details.files > summary:focus-visible, .time-details summary:focus-visible, .avoid-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+.work-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-input-row input { flex: 1; min-width: 0; }
+
+/* ============================================================
+   Flow mode (work view): the panel as the margin of the page.
+   One step, big. A quiet clock. The coach. Everything else folded.
+   ============================================================ */
+.flow .chunk-row { justify-content: center; }
+
+/* NOW: the step you're on, as the biggest thing in the panel */
+.flow-now {
+  margin: 4px 0 16px; padding: 16px 18px;
+  background: linear-gradient(140deg, rgba(129, 140, 248, 0.16), var(--glass));
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(129, 140, 248, 0.4); border-radius: var(--r-lg);
+  box-shadow: 0 0 26px rgba(129, 140, 248, 0.12);
+}
+.flow-now:empty { display: none; }
+.flow-label {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 2px; font-weight: 800;
+  background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+  margin-bottom: 8px;
+}
+.flow-label.flow-or { background: none; color: var(--muted); }
+.flow-step { font-size: 19px; font-weight: 700; line-height: 1.3; letter-spacing: -0.2px; text-wrap: pretty; }
+.flow-deliv { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+.flow-deliv:empty, .flow-then:empty { display: none; }
+.flow-actions { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.flow-next { padding: 11px 20px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.flow-smaller {
+  background: none; border: none; color: var(--muted); font: inherit; font-size: 12.5px;
+  cursor: pointer; padding: 4px 2px; text-decoration: underline; text-underline-offset: 3px;
+  text-decoration-color: rgba(154, 160, 180, 0.4);
+}
+.flow-smaller:hover { color: var(--ink); }
+.flow-then { font-size: 12.5px; color: var(--muted); margin-top: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .flow-now.advanced { animation: flowIn 0.38s cubic-bezier(0.2, 0.9, 0.3, 1); }
+  @keyframes flowIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+  }
+}
+
+/* coach: quieter, scrolls in its own space */
+.flow .work-messages { max-height: 38vh; }
+.flow .chat-chips { margin-top: 2px; }
+
+/* the fold with the full checklist, files, mood */
+.flow-more { margin-top: 14px; }
+.flow-more > summary { font-weight: 600; font-size: 12.5px; color: var(--muted); padding: 10px 14px; }
+.flow-more .mood-row { margin-bottom: 8px; }
+.flow-more details.files { margin-top: 10px; }
+
+/* Today: the rest of the queue, one tap away */
+.more-section > summary {
+  list-style: none; cursor: pointer; padding: 8px 4px;
+  font-size: 12.5px; color: var(--muted);
+}
+.more-section > summary::-webkit-details-marker { display: none; }
+.more-section > summary::before { content: "▸ "; }
+.more-section[open] > summary::before { content: "▾ "; }
+.more-section > summary:hover { color: var(--ink); }
+.more-body { margin-top: 2px; }
+.flow-next:focus-visible, .flow-smaller:focus-visible, .more-section > summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+/* the pick lives in the hero, so its list row steps aside */
+.card.is-pick { display: none; }
+.pick-actions .avoid-btn { padding: 9px 12px; font-size: 12.5px; }
+.flow-hint { padding: 4px 2px; text-align: left; }
+
+/* No "missing / overdue" treatment any more: past-due work ranks first, quietly. */
+.card.missing, .card.overdue, .card.due-soon { box-shadow: none; border-color: var(--edge); }
+
+/* NOW card with no steps yet: the student writes the first one */
+.flow-ask { font-size: 18px; }
+.flow-first {
+  width: 100%; margin-top: 12px; padding: 11px 14px; font: inherit; font-size: 14px;
+  color: var(--ink); background: var(--glass); border: 1px solid var(--edge); border-radius: var(--r-sm); outline: none;
+}
+.flow-first:focus { border-color: rgba(129, 140, 248, 0.55); }
+.flow-or { margin-top: 16px; margin-bottom: 0; }

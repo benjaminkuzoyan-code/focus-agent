@@ -37,13 +37,10 @@
       <!-- A session is running but you're looking at the list -->
       <button id="resume-banner" class="resume-banner hidden"></button>
 
-      <div id="forecast-strip" class="forecast-strip"></div>
-      <div id="forecast-headline" class="forecast-headline"></div>
-
       <!-- The coach's pick: the ONE primary action on this screen. Every other
            card keeps its own ▶, but this is the button a first-timer should see. -->
       <div id="pick-hero" class="pick-hero hidden">
-        <div class="pick-label">start here</div>
+        <div class="coach-label">start here</div>
         <div id="pick-title" class="pick-title"></div>
         <div id="pick-meta" class="card-meta"></div>
         <div id="pick-reason" class="pick-reason"></div>
@@ -53,16 +50,30 @@
         </div>
       </div>
 
-      <!-- Panic is a mode of the list: pick how much time you have, the
-           list reorders and says what dies tonight. -->
-      <div class="time-row">
-        <span class="time-label">tonight I have</span>
-        <button class="time-chip active" data-min="0" title="Show everything">all</button>
-        <button class="time-chip" data-min="30">30m</button>
-        <button class="time-chip" data-min="60">1h</button>
-        <button class="time-chip" data-min="90">1.5h</button>
-        <button class="time-chip" data-min="120">2h</button>
+      <!-- Avoidance detection: shown only when the data says something's
+           being dodged. Tone rule: a friend noticing, never a guilt trip.
+           One quiet line, not a second hero. -->
+      <div id="avoid-card" class="avoid-card hidden">
+        <span id="avoid-text"></span>
+        <button id="avoid-micro" class="avoid-btn">🌱 try 2 min</button>
       </div>
+
+      <!-- Stale-data / forecast line: small, only says something when it matters -->
+      <div id="forecast-headline" class="forecast-headline"></div>
+
+      <!-- Panic is a mode of the list: pick how much time you have, the
+           list reorders and says what dies tonight. Folded until asked for. -->
+      <details id="time-details" class="time-details">
+        <summary id="time-summary">Short on time tonight?</summary>
+        <div class="time-row">
+          <span class="time-label">I have</span>
+          <button class="time-chip active" data-min="0" title="Show everything">all</button>
+          <button class="time-chip" data-min="30">30m</button>
+          <button class="time-chip" data-min="60">1h</button>
+          <button class="time-chip" data-min="90">1.5h</button>
+          <button class="time-chip" data-min="120">2h</button>
+        </div>
+      </details>
       <div id="plan-inline" class="panic-plan hidden"></div>
 
       <div id="coach-pick" class="coach-line hidden">
@@ -70,21 +81,16 @@
         <span id="coach-pick-text"></span>
       </div>
 
-      <!-- Avoidance detection: shown only when the data says something's
-           being dodged. Tone rule: a friend noticing, never a guilt trip. -->
-      <div id="avoid-card" class="avoid-card hidden">
-        <div class="avoid-label">noticed something</div>
-        <div id="avoid-text"></div>
-        <div class="card-actions">
-          <button id="avoid-micro" class="start">🌱 just 2 minutes</button>
-        </div>
-      </div>
-
       <div id="today-list" class="list"></div>
     </section>
 
-    <!-- ============ STATE B: WORKING (Smart Start) ============ -->
-    <section id="view-work" class="view">
+    <!-- ============ STATE B: WORKING (Smart Start) — flow mode ============ -->
+    <!--
+      The panel is the margin of the student's page, not a dashboard:
+      the one step to do now, a quiet clock, the coach. Everything else
+      (whole checklist, files, mood, sitting length) is one fold away.
+    -->
+    <section id="view-work" class="view flow">
       <div class="work-head">
         <button id="work-back" class="chip chip-btn" title="Back to the list — the clock keeps running">◂</button>
         <div class="work-title-wrap">
@@ -92,6 +98,7 @@
           <div id="work-meta" class="work-meta"></div>
         </div>
       </div>
+
       <!-- The clock: a ring you can't miss. No session → the ring IS the start button. -->
       <div class="ring-wrap work-ring">
         <svg class="ring" viewBox="0 0 220 220" aria-hidden="true">
@@ -106,17 +113,21 @@
         </svg>
         <div class="ring-center">
           <div id="work-elapsed" class="timer-clock">0:00</div>
-          <div id="work-chunk" class="timer-sub"></div>
+          <button id="work-chunk" class="timer-sub timer-sub-btn" title="Change this sitting's length" aria-expanded="false" aria-controls="chunk-row"></button>
           <button id="ring-start" class="primary pulse hidden" title="Start the clock on this assignment">▶ start</button>
         </div>
       </div>
-      <!-- Ramp: the coach proposes this sitting's length from your history; tap to change -->
-      <div class="chunk-row">
+      <!-- Ramp: the coach proposes this sitting's length from your history.
+           Hidden until you tap the line under the clock. -->
+      <div id="chunk-row" class="chunk-row collapsed">
         <div id="chunk-chips" class="chunk-chips"></div>
         <span id="chunk-why" class="chunk-why"></span>
       </div>
 
-      <!-- Feeling check-in: one optional tap; dread changes the coaching -->
+      <!-- NOW: the one step. Rendered from the checklist; "Next step" ticks it there. -->
+      <div id="flow-now" class="flow-now"></div>
+
+      <!-- Feeling check-in: one optional tap, shown once per sitting until answered; dread changes the coaching -->
       <div id="mood-row" class="mood-row hidden">
         <span class="mood-q">how's this one feel?</span>
         <button class="mood" data-mood="good" title="feeling fine">😃</button>
@@ -125,26 +136,6 @@
         <button class="mood mood-skip" data-mood="skip" title="skip">✕</button>
       </div>
       <div id="mood-response" class="mood-response hidden"></div>
-
-      <!-- Files the coach can see for THIS assignment — the memory that
-           survives switching tabs. Drop files here, or add the current tab. -->
-      <div id="files" class="files">
-        <div class="files-head">
-          <span>files the coach can see</span>
-          <span class="files-actions">
-            <button id="files-add-tab" class="mini-btn" title="Attach the page/doc/PDF in the active tab">+ this tab</button>
-            <button id="files-add-local" class="mini-btn" title="Attach a file from your computer (PDF, text)">+ file</button>
-          </span>
-        </div>
-        <div id="files-list" class="files-list"></div>
-        <input type="file" id="files-input" accept=".pdf,.txt,.md,.csv,text/plain,application/pdf" multiple class="hidden" />
-      </div>
-
-      <!-- The breakdown, as a checklist you can edit -->
-      <div id="steps" class="steps"></div>
-      <div class="step-add">
-        <input type="text" id="step-input" placeholder="+ add a step" autocomplete="off" />
-      </div>
 
       <!-- The coach, scoped to THIS assignment -->
       <div id="work-messages" class="chat-messages work-messages"></div>
@@ -181,6 +172,32 @@
         <input type="text" id="work-input" placeholder="ask the coach about this…" autocomplete="off" />
         <button id="work-send" class="chat-send" title="send">➤</button>
       </div>
+
+      <details id="flow-more" class="fold flow-more">
+        <summary id="flow-more-summary">All steps &amp; files</summary>
+        <div class="fold-body">
+
+
+      <!-- The breakdown, as a checklist you can edit -->
+      <div id="steps" class="steps"></div>
+      <div class="step-add">
+        <input type="text" id="step-input" placeholder="+ add a step" autocomplete="off" />
+      </div>
+
+      <!-- Files the coach can see for THIS assignment — the memory that
+           survives switching tabs. Drop files here, or add the current tab. -->
+      <details id="files" class="files">
+        <summary class="files-head"><span id="files-summary">📎 Files for the coach</span></summary>
+        <div id="files-list" class="files-list"></div>
+        <div class="files-actions">
+          <button id="files-add-tab" class="mini-btn" title="Attach the page/doc/PDF in the active tab">+ this tab</button>
+          <button id="files-add-local" class="mini-btn" title="Attach a file from your computer (PDF, text)">+ file</button>
+        </div>
+        <input type="file" id="files-input" accept=".pdf,.txt,.md,.csv,text/plain,application/pdf" multiple class="hidden" />
+      </details>
+        </div>
+      </details>
+
       <div class="work-actions">
         <button id="work-done" class="primary">done ✓</button>
         <button id="work-stop" class="ghost" title="Stop for now — time is logged, the assignment stays">stop</button>
@@ -213,6 +230,7 @@
       <div class="section-title">your classes</div>
       <div id="class-list" class="list"></div>
       <div class="section-title">this week</div>
+      <div id="forecast-strip" class="forecast-strip"></div>
       <div id="week-list" class="list"></div>
       <div class="section-title">phone notifications</div>
       <div id="phone-card" class="glass coach-hero">
@@ -230,12 +248,16 @@
       <div class="stat-row" id="stat-cards"></div>
       <div id="level-box" class="level-box glass"></div>
       <div class="chart-box glass"><div class="chart-title">focused minutes — last 14 days</div><div id="chart-daily"></div></div>
-      <div class="chart-box glass"><div class="chart-title">when you actually focus</div><div id="chart-hours"></div></div>
-      <div class="chart-box glass"><div class="chart-title">distractions per session</div><div id="chart-distract-trend"></div></div>
-      <div class="chart-box glass"><div class="chart-title">what's costing you (~23 min refocus each — UC Irvine research)</div><div id="chart-distract-sites"></div><div id="distract-cost" class="muted small"></div></div>
-      <div class="section-title">procrastination autopsy 🔍</div>
-      <p class="muted small">your real patterns, from your real sessions. no judgment — just receipts.</p>
-      <div id="autopsy" class="autopsy"></div>
+      <details class="fold">
+        <summary>Your patterns</summary>
+        <div class="fold-body">
+          <p class="muted small">From your real sessions. No judgment, just receipts.</p>
+          <div id="autopsy" class="autopsy"></div>
+          <div class="chart-box glass"><div class="chart-title">when you actually focus</div><div id="chart-hours"></div></div>
+          <div class="chart-box glass"><div class="chart-title">distractions per session</div><div id="chart-distract-trend"></div></div>
+          <div class="chart-box glass"><div class="chart-title">what's costing you (~23 min refocus each — UC Irvine research)</div><div id="chart-distract-sites"></div><div id="distract-cost" class="muted small"></div></div>
+        </div>
+      </details>
 
       <div class="section-title">commitments 🧾</div>
       <p class="muted small">tell the coach when you'll start. it remembers — and brings receipts.</p>
@@ -266,109 +288,138 @@
     </section>
 
     <!-- ============ ⚙ SETTINGS ============ -->
+    <!-- Grouped and folded: only "Coach" is open by default — it's the one
+         a new student has to fill in. Every control keeps its id. -->
     <section id="view-more" class="view">
-      <div class="section-title">your school</div>
-      <div class="settings">
-        <div class="settings-row">
-          <span>connect the portal in the active tab <span id="portal-note" class="muted small"></span></span>
-          <button id="connect-portal-btn" class="chip chip-btn" title="Open your school's assignment page in a tab, then tap">connect my school</button>
+      <details class="fold" open>
+        <summary>Coach</summary>
+        <div class="fold-body">
+          <div class="settings">
+            <div class="settings-row">
+              <span>coach</span>
+              <span id="brain-badge" class="chip">simple mode</span>
+            </div>
+            <div class="settings-row">
+              <span>coach code <span class="muted small">(from whoever set you up)</span></span>
+              <input type="password" id="bridge-token" placeholder="paste it here" autocomplete="off" />
+            </div>
+            <div class="settings-row">
+              <span>coach link <span class="muted small">(optional)</span></span>
+              <input type="text" id="bridge-url" placeholder="https://…" autocomplete="off" spellcheck="false" />
+            </div>
+            <p class="muted small">Leave both blank and the coach stays in simple mode: steps, clock and streak still work.</p>
+            <div class="settings-row">
+              <span>assistant mode</span>
+              <select id="mode-select" title="tutor teaches and never gives final answers; answer gives answers">
+                <option value="tutor">tutor</option>
+                <option value="answer">answer</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <span>coach can speak up on its own <span class="muted small">(off: it only answers you)</span></span>
+              <input type="checkbox" id="coach-speaks-toggle" />
+            </div>
+          </div>
         </div>
-        <div class="settings-row">
-          <span>something broke? send us the details <span class="muted small">(no passwords or cookies — ever)</span></span>
-          <button id="debug-btn" class="chip chip-btn">copy debug info</button>
-        </div>
-      </div>
+      </details>
 
-      <div class="section-title">your writing voice</div>
-      <p class="muted small">Give the coach pieces you actually wrote so its feedback matches how you write. Stays on this device.</p>
-      <div id="voice-profile" class="voice-profile muted small"></div>
-      <div class="files" id="voice-box">
-        <div class="files-head">
-          <span>writing samples</span>
-          <span class="files-actions">
-            <button id="voice-paste" class="mini-btn" title="Paste an essay or paragraph you wrote">+ paste</button>
-            <button id="voice-file" class="mini-btn" title="Add .txt / .md / .pdf files you wrote">+ file</button>
-            <button id="voice-doc" class="mini-btn" title="Add the Google Doc in the active tab">+ this doc</button>
-            <button id="voice-drive" class="mini-btn dev" title="Pick from Google Docs this extension has opened (developer)">from Drive</button>
-          </span>
+      <details class="fold">
+        <summary>School &amp; Google</summary>
+        <div class="fold-body">
+          <div class="settings">
+            <div class="settings-row">
+              <span>connect the portal in the active tab <span id="portal-note" class="muted small"></span></span>
+              <button id="connect-portal-btn" class="chip chip-btn" title="Open your school's assignment page in a tab, then tap">connect my school</button>
+            </div>
+            <div class="settings-row">
+              <span>Google (Docs + Calendar) <span id="google-note" class="muted small"></span></span>
+              <button id="google-btn" class="chip chip-btn">G</button>
+            </div>
+            <div class="settings-row">
+              <span>something broke? <span class="muted small">(no passwords or cookies — ever)</span></span>
+              <button id="debug-btn" class="chip chip-btn">copy debug info</button>
+            </div>
+          </div>
         </div>
-        <div id="voice-list" class="files-list"></div>
-        <input type="file" id="voice-input" accept=".pdf,.txt,.md,text/plain,application/pdf" multiple class="hidden" />
-        <div id="voice-drive-list" class="drive-list hidden"></div>
-        <textarea id="voice-textarea" class="hidden" placeholder="paste something you wrote (at least a paragraph)"></textarea>
-      </div>
-      <div class="settings">
-        <div class="settings-row">
-          <span>style guide <span id="voice-guide-note" class="muted small"></span></span>
-          <button id="voice-import-guide" class="chip chip-btn" title="Import a style guide + sample essays from this computer (developer)">import mine</button>
-        </div>
-        <div class="settings-row">
-          <span>learn from essays I finish <span class="muted small">(adds the doc as a sample when you hit done, if you wrote it yourself)</span></span>
-          <input type="checkbox" id="voice-auto-toggle" />
-        </div>
-        <div class="settings-row">
-          <span>rebuild the profile</span>
-          <button id="voice-rebuild" class="chip chip-btn">rebuild</button>
-        </div>
-      </div>
+      </details>
 
-      <div class="section-title">settings</div>
-      <div class="settings">
-        <div class="settings-row">
-          <span>coach</span>
-          <span id="brain-badge" class="chip">simple mode</span>
+      <details class="fold">
+        <summary>Your writing voice</summary>
+        <div class="fold-body">
+          <p class="muted small">Give the coach pieces you actually wrote so its feedback matches how you write. Stays on this device.</p>
+          <div id="voice-profile" class="voice-profile muted small"></div>
+          <div class="files voice-files" id="voice-box">
+            <div class="files-head">
+              <span>writing samples</span>
+              <span class="files-actions">
+                <button id="voice-paste" class="mini-btn" title="Paste an essay or paragraph you wrote">+ paste</button>
+                <button id="voice-file" class="mini-btn" title="Add .txt / .md / .pdf files you wrote">+ file</button>
+                <button id="voice-doc" class="mini-btn" title="Add the Google Doc in the active tab">+ this doc</button>
+                <button id="voice-drive" class="mini-btn dev" title="Pick from Google Docs this extension has opened (developer)">from Drive</button>
+              </span>
+            </div>
+            <div id="voice-list" class="files-list"></div>
+            <input type="file" id="voice-input" accept=".pdf,.txt,.md,text/plain,application/pdf" multiple class="hidden" />
+            <div id="voice-drive-list" class="drive-list hidden"></div>
+            <textarea id="voice-textarea" class="hidden" placeholder="paste something you wrote (at least a paragraph)"></textarea>
+          </div>
+          <div class="settings">
+            <div class="settings-row">
+              <span>style guide <span id="voice-guide-note" class="muted small"></span></span>
+              <button id="voice-import-guide" class="chip chip-btn" title="Import a style guide + sample essays from this computer (developer)">import mine</button>
+            </div>
+            <div class="settings-row">
+              <span>learn from essays I finish <span class="muted small">(only ones you wrote yourself)</span></span>
+              <input type="checkbox" id="voice-auto-toggle" />
+            </div>
+            <div class="settings-row">
+              <span>rebuild the profile</span>
+              <button id="voice-rebuild" class="chip chip-btn">rebuild</button>
+            </div>
+          </div>
         </div>
-        <div class="settings-row">
-          <span>coach link <span class="muted small">(optional — paste the link you were given)</span></span>
-          <input type="text" id="bridge-url" placeholder="https://…" autocomplete="off" spellcheck="false" />
+      </details>
+
+      <details class="fold">
+        <summary>Page tools</summary>
+        <div class="fold-body">
+          <div class="settings">
+            <div class="settings-row">
+              <span>draw on this page <span class="muted small">(pen/highlighter canvas)</span></span>
+              <button id="annotate-btn" class="chip chip-btn" title="Highlighter/pen overlay on the current tab">✏️</button>
+            </div>
+            <div class="settings-row">
+              <span>🎬 video: also look at the picture <span class="muted small">(8 frames sent with the captions — more coach calls)</span></span>
+              <input type="checkbox" id="video-frames-toggle" />
+            </div>
+          </div>
+          <p class="muted small">Select text on a web page or PDF that Smart Start opened → 🖍 annotate · ≡ summarize · ? ask appear above it. On any other page, tap 🖍 in the header first. PDFs open in our own viewer (Chrome's built-in one can't be highlighted). Google Docs draw on a canvas, so selection there is invisible to extensions. Use <b>check my draft</b> in the work view instead: the coach reads the whole doc and can leave comments on it.</p>
         </div>
-        <div class="settings-row">
-          <span>coach code <span class="muted small">(paste the code you were given)</span></span>
-          <input type="password" id="bridge-token" placeholder="paste it here" autocomplete="off" />
+      </details>
+
+      <details class="fold" id="dev-fold">
+        <summary>Developer</summary>
+        <div class="fold-body">
+          <div class="settings">
+            <div class="settings-row" id="dev-mode-row">
+              <span>developer mode</span>
+              <input type="checkbox" id="dev-toggle" />
+            </div>
+            <div class="settings-row dev">
+              <span>nightly auto-plan <span class="muted small">(4:30pm: plan tonight, write Calendar blocks)</span></span>
+              <input type="checkbox" id="nightly-toggle" />
+            </div>
+            <div class="settings-row dev">
+              <span>autopilot on Smart Start <span class="muted small">(open every resource, create the doc, write every step, no prompts)</span></span>
+              <input type="checkbox" id="autopilot-toggle" />
+            </div>
+            <div class="settings-row dev">
+              <span>auto-actions on done <span class="muted small">(tick complete in your portal · calendar block for the next item)</span></span>
+              <input type="checkbox" id="auto-done-toggle" disabled title="Not available yet — marking complete in the portal isn't wired up" />
+            </div>
+          </div>
         </div>
-        <p class="muted small">Both come from whoever set you up. Leave them blank and the coach stays in simple mode: steps, clock and streak still work.</p>
-        <div class="settings-row">
-          <span>Google (Docs + Calendar) <span id="google-note" class="muted small"></span></span>
-          <button id="google-btn" class="chip chip-btn">G</button>
-        </div>
-        <div class="settings-row">
-          <span>assistant mode</span>
-          <select id="mode-select" title="tutor teaches and never gives final answers; answer gives answers">
-            <option value="tutor">tutor</option>
-            <option value="answer">answer</option>
-          </select>
-        </div>
-        <div class="settings-row">
-          <span>draw on this page <span class="muted small">(pen/highlighter canvas)</span></span>
-          <button id="annotate-btn" class="chip chip-btn" title="Highlighter/pen overlay on the current tab">✏️</button>
-        </div>
-        <div class="settings-row" id="dev-mode-row">
-          <span>developer mode</span>
-          <input type="checkbox" id="dev-toggle" />
-        </div>
-        <div class="settings-row dev">
-          <span>nightly auto-plan <span class="muted small">(4:30pm: plan tonight, write Calendar blocks)</span></span>
-          <input type="checkbox" id="nightly-toggle" />
-        </label>
-        <label class="row">
-          <span>coach can speak up on its own <span class="muted small">(setup notes, tips, offers, check-ins — off: it only answers you)</span></span>
-          <input type="checkbox" id="coach-speaks-toggle" />
-        </label>
-        <label class="row">
-          <span>🎬 video: also look at the picture <span class="muted small">(8 frames screenshotted along the video, sent with the captions — the tab stays visible ~8 s; more coach calls)</span></span>
-          <input type="checkbox" id="video-frames-toggle" />
-        </div>
-        <div class="settings-row dev">
-          <span>autopilot on Smart Start <span class="muted small">(open every resource, create the doc, write every step, no prompts)</span></span>
-          <input type="checkbox" id="autopilot-toggle" />
-        </div>
-        <div class="settings-row dev">
-          <span>auto-actions on done <span class="muted small">(tick complete in your portal · calendar block for the next item)</span></span>
-          <input type="checkbox" id="auto-done-toggle" disabled title="Not available yet — marking complete in the portal isn't wired up" />
-        </div>
-      </div>
-      <div class="section-title">how highlighting works</div>
-      <p class="muted small">Select text on a web page or PDF that Smart Start opened → 🖍 annotate · ≡ summarize · ? ask appear above it. On any other page, tap 🖍 in the header first. PDFs open in our own viewer (Chrome's built-in one can't be highlighted). Google Docs draw on a canvas, so selection there is invisible to extensions — use <b>check my draft</b> in the work view instead; the coach reads the whole doc and can leave comments on it.</p>
+      </details>
     </section>
   </main>
 

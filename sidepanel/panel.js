@@ -163,6 +163,8 @@ function applyRoleUI() {
   if (modeRow) modeRow.hidden = !dev; // the server forces tutor for everyone else anyway
   const devRow = $("dev-mode-row");
   if (devRow) devRow.hidden = !dev;   // students never see a "developer mode" row at all
+  const devFold = $("dev-fold");
+  if (devFold) devFold.hidden = !dev; // …nor an empty "Developer" group
   document.body.classList.toggle("dev", devAllowed());
 }
 
@@ -317,13 +319,25 @@ function renderForecast(meta, sessions) {
 }
 
 function dueLabel(a) {
-  if (!a.dueDate) return a.missing ? "MISSING" : "no due date";
+  if (!a.dueDate) return a.missing ? "past due" : "no due date";
   const h = FA.hoursUntil(a.dueDate);
   const wasDue = `was due ${new Date(a.dueDate).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`;
-  if (a.missing) return `MISSING · ${wasDue}`;
-  if (h < 0 || a.overdue) return `OVERDUE · ${wasDue}`;
+  if (a.missing || h < 0 || a.overdue) return wasDue;
   if (h < 24) return "due today/tomorrow";
   return `due ${new Date(a.dueDate).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`;
+}
+
+/** Compact due label for list rows: "Thu", "tomorrow", "was due Nov 26". */
+function shortDue(a) {
+  if (!a.dueDate) return a.missing ? "past due" : "no due date";
+  const d = new Date(a.dueDate);
+  const h = FA.hoursUntil(a.dueDate);
+  if (a.missing || h < 0 || a.overdue) return `was due ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  if (days <= 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: "short" });
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 /** The three steps a first-timer needs, with the actual buttons inline. */
@@ -356,7 +370,7 @@ function renderHero({ assignment, reason }, fromClaude) {
   if (!assignment) return hero.classList.add("hidden");
   hero.classList.remove("hidden");
   $("pick-title").textContent = assignment.title;
-  $("pick-meta").textContent = `${assignment.course} · ${dueLabel(assignment)} · ~${assignment.estMin} min` + (assignment.points ? ` · ${assignment.points} pts` : "");
+  $("pick-meta").textContent = `${assignment.course} · ${dueLabel(assignment)}` + (assignment.points ? ` · ${assignment.points} pts` : "");
   $("pick-reason").textContent = `${fromClaude ? "🧠 " : ""}${reason}`;
   $("pick-start").onclick = () => smartStart(assignment);
   $("pick-done").onclick = async () => {
@@ -365,6 +379,8 @@ function renderHero({ assignment, reason }, fromClaude) {
     await refreshAll();
   };
   hero.dataset.id = assignment.id;
+  document.querySelectorAll("#today-list .card[data-id]").forEach((c) => c.classList.toggle("is-pick", c.dataset.id === assignment.id));
+  if (lastAvoidArgs) renderAvoidance(...lastAvoidArgs); // the coach upgraded the pick → "try 2 min" must not keep the old target
 }
 
 function renderList(meta = {}) {
@@ -380,11 +396,9 @@ function renderList(meta = {}) {
     return;
   }
 
-  // Missing / overdue work is pinned in its own section at the top. The
-  // ranking already puts it first (priority.js); the section makes it
-  // impossible to miss, and the pick never looks past it.
+  // Past-due work still ranks first (priority.js) and the pick never looks
+  // past it — it just isn't labeled or sectioned off any more.
   const behind = ranked.filter((a) => FA.isBehind(a));
-  const upNext = ranked.filter((a) => !FA.isBehind(a));
 
   // Instant pick from the rules, upgraded in place by the real brain — but a
   // brain pick that skips missing work is ignored: clearing zeros comes first.
@@ -399,29 +413,22 @@ function renderList(meta = {}) {
       .catch(() => {});
   }
 
-  const sectionHeader = (label, sub, cls) => {
-    const h = document.createElement("div");
-    h.className = "list-section" + (cls ? ` ${cls}` : "");
-    h.innerHTML = `<b></b><span class="sub"></span>`;
-    h.querySelector("b").textContent = label;
-    h.querySelector(".sub").textContent = sub;
-    list.appendChild(h);
-  };
-  if (behind.length) {
-    const nMissing = behind.filter((a) => a.missing).length;
-    sectionHeader(
-      `⚠️ ${behind.length} missing / overdue`,
-      nMissing ? `${nMissing} marked missing by a teacher — zeros until they're in. Clear these first.` : "Past due and not turned in. Clear these first.",
-      "behind"
-    );
-  }
-
-  for (const a of ranked) {
-    if (upNext.length && behind.length && a === upNext[0]) sectionHeader("up next", "", "");
-    const h = FA.hoursUntil(a.dueDate);
-    const isBehind = FA.isBehind(a);
+  // The pick + the next few show; the rest folds under "N more".
+  const SHOW = 4 + behind.length;
+  let moreBody = null;
+  ranked.forEach((a, idx) => {
+    if (idx === SHOW && ranked.length > SHOW) {
+      const det = document.createElement("details");
+      det.className = "more-section";
+      det.innerHTML = `<summary></summary><div class="list more-body"></div>`;
+      det.querySelector("summary").textContent = `${ranked.length - SHOW} more`;
+      list.appendChild(det);
+      moreBody = det.querySelector(".more-body");
+    }
     const card = document.createElement("div");
-    card.className = "card" + (a.missing ? " missing" : isBehind ? " overdue" : h < 30 ? " due-soon" : "");
+    card.className = "card";
+    card.dataset.id = a.id;
+    if ($("pick-hero").dataset.id === a.id && !$("pick-hero").classList.contains("hidden")) card.classList.add("is-pick");
     const steps = meta?.[a.id]?.steps || [];
     const done = steps.filter((s) => s.done).length;
     card.innerHTML = `
@@ -432,27 +439,30 @@ function renderList(meta = {}) {
         </div>
         <div class="card-side">
           ${steps.length ? `<span class="progress-pill" title="checklist progress">${done}/${steps.length}</span>` : ""}
-          <button class="start" title="Open what you need, park what you don't, start the clock">▶ Smart Start</button>
+          <button class="start start-icon" title="Smart Start: open what you need, park what you don't, start the clock">▶</button>
           <button class="done-mini" title="Already finished this">✓</button>
         </div>
       </div>`;
     card.querySelector(".card-title").textContent = a.title;
-    if (isBehind) {
-      const badge = document.createElement("span");
-      badge.className = "badge-behind" + (a.missing ? "" : " overdue");
-      badge.textContent = a.missing ? "MISSING" : "OVERDUE";
-      card.querySelector(".card-title").prepend(badge);
-    }
-    card.querySelector(".card-meta").textContent =
-      `${a.course} · ${dueLabel(a)} · ~${a.estMin} min` + (a.points ? ` · ${a.points} pts` : "");
-    card.querySelector(".start").addEventListener("click", () => smartStart(a));
-    card.querySelector(".done-mini").addEventListener("click", async () => {
+    card.querySelector(".card-meta").textContent = `${a.course} · ${shortDue(a)}` + (a.points ? ` · ${a.points} pts` : "");
+    card.title = `${a.title}\n${a.course} · ${dueLabel(a)}`;
+    card.querySelector(".start").setAttribute("aria-label", `Smart Start: ${a.title}`);
+    card.querySelector(".start").addEventListener("click", (e) => { e.stopPropagation(); smartStart(a); });
+    card.classList.add("tappable");
+    card.addEventListener("click", async (e) => {
+      if (e.target.closest("button") || String(window.getSelection?.() || "")) return;
+      const running = await FA.store.getActiveSession();
+      if (running && running.assignmentId !== a.id) return; // switching mid-session takes the ▶ button
+      smartStart(a);
+    });
+    card.querySelector(".done-mini").addEventListener("click", async (e) => {
+      e.stopPropagation();
       await FA.store.markDone(a.id);
       await FA.store.addQuestEvent(a, a.estMin);
       await refreshAll();
     });
-    list.appendChild(card);
-  }
+    (moreBody || list).appendChild(card);
+  });
   renderFinished(list, meta);
 }
 
@@ -520,6 +530,9 @@ function renderFinished(list, meta = {}) {
 async function setTimeBudget(min) {
   timeBudget = min;
   document.querySelectorAll(".time-chip").forEach((c) => c.classList.toggle("active", Number(c.dataset.min) === min));
+  const chosen = document.querySelector(`.time-chip[data-min="${min}"]`);
+  $("time-summary").textContent = min && chosen ? `Tonight: ${chosen.textContent}` : "Short on time tonight?";
+  if (min) $("time-details").open = true;
   const wrap = $("plan-inline");
   if (!min) {
     wrap.classList.add("hidden");
@@ -565,18 +578,29 @@ async function setTimeBudget(min) {
 }
 
 /* Avoidance detection — a friend noticing, never a guilt trip. */
+let lastAvoidArgs = null;
 function renderAvoidance(meta, sessions) {
+  lastAvoidArgs = [meta, sessions];
   const card = $("avoid-card");
   const avoided = FA.findAvoided(ranked, meta, sessions);
   if (!avoided.length) {
+    card.appendChild($("avoid-micro"));
     card.classList.add("hidden");
     return;
   }
   const { assignment, daysVisible, overdue } = avoided[0];
   card.classList.remove("hidden");
+  const onHero = $("pick-hero").dataset.id === assignment.id && !$("pick-hero").classList.contains("hidden");
+  const micro = $("avoid-micro");
+  if (onHero) {
+    $("pick-hero").querySelector(".pick-actions").insertBefore(micro, $("pick-done"));
+    card.classList.add("hidden");
+  } else card.appendChild(micro);
+  const what = `"${assignment.title}"`;
   $("avoid-text").textContent = overdue
-    ? `"${assignment.title}" slipped past its due date without a single session. That usually means it feels too big — not that you don't care. Smallest possible start?`
-    : `"${assignment.title}" has been sitting there ${daysVisible} day${daysVisible > 1 ? "s" : ""} and you haven't touched it. Usually that means it feels too big. Let's shrink it.`;
+    ? `${what} slipped past its due date untouched. Feels too big?`
+    : `${what} has sat ${daysVisible} day${daysVisible > 1 ? "s" : ""} untouched. Feels too big?`;
+  $("avoid-text").title = "Usually that means it feels too big, not that you don't care. Shrink it to two minutes.";
   $("avoid-micro").onclick = () => smartStart(assignment, 2);
 }
 
@@ -904,7 +928,7 @@ async function enterWork(assignment) {
 
   document.body.classList.toggle("studying", assignment.type === "test");
   $("work-title").textContent = assignment.title;
-  $("work-meta").textContent = [assignment.course, dueLabel(assignment), assignment.estMin ? `~${assignment.estMin} min` : ""].filter(Boolean).join(" · ");
+  $("work-meta").textContent = [assignment.course, dueLabel(assignment)].filter(Boolean).join(" · ");
   if (m.done) {
     // Reopened from "finished this year": say so, and offer the way back to the list.
     const back = document.createElement("button");
@@ -923,22 +947,27 @@ async function enterWork(assignment) {
   showView("work");
   await restoreClock();
 
-  // No checklist yet → build one (rules instantly, brain upgrades in place).
-  if (!current.steps.length) {
-    current.steps = new FA.MockCoach().breakdownSteps(assignment);
-    renderSteps();
-    await saveSteps();
-    if (FA.coachBrain === "claude") {
-      Promise.resolve(FA.coach.breakdownSteps(assignment))
-        .then(async (steps) => {
-          // Only replace an untouched rules checklist.
-          if (current?.assignment.id !== assignment.id || current.steps.some((s) => s.done || s.source === "user")) return;
-          current.steps = steps;
-          renderSteps();
-          await saveSteps();
-        })
-        .catch(() => {});
-    }
+  // No checklist yet → the brain reads the instructions and writes one. No
+  // brain (or it fails) → no template filler; the NOW card asks the student
+  // for their own first step.
+  if (!current.steps.length && FA.coachBrain === "claude") {
+    current.stepsLoading = true;
+    renderFlowNow();
+    Promise.resolve(FA.coach.breakdownSteps(assignment))
+      .then(async (steps) => {
+        if (current?.assignment.id !== assignment.id) return;
+        current.stepsLoading = false;
+        // The student started their own list (or is typing one) meanwhile → keep theirs.
+        const draft = $("flow-now").querySelector(".flow-first")?.value.trim();
+        if (current.steps.length || draft || !steps?.length) return renderFlowNow();
+        current.steps = steps;
+        renderSteps();
+        await saveSteps();
+      })
+      .catch(() => {
+        if (current?.assignment.id === assignment.id) current.stepsLoading = false;
+        renderFlowNow();
+      });
   }
 }
 
@@ -1001,16 +1030,13 @@ async function restoreClock() {
     ring.style.strokeDashoffset = (RING_C * (1 - pct / 100)).toFixed(1);
     ring.classList.toggle("overtime", elapsed > chunk && !session.idleAskAt);
     ring.classList.toggle("idle", Boolean(session.idleAskAt));
-    const stepsDone = current?.steps.filter((s) => s.done).length || 0;
-    const stepsTotal = current?.steps.length || 0;
-    const stepTag = stepsTotal ? ` · step ${Math.min(stepsDone + 1, stepsTotal)}/${stepsTotal}` : "";
     $("work-chunk").textContent = session.idleAskAt
       ? "still there? tap anything"
       : session.mode === "paper"
-        ? "paper mode — still stops at the planned end" + stepTag
+        ? "paper mode — still stops at the planned end"
         : elapsed <= chunk
-          ? `${Math.ceil((chunk - elapsed) / 60)} min left${stepTag}`
-          : `time ⏰ — keep going or stop?${stepTag}`;
+          ? `${Math.ceil((chunk - elapsed) / 60)} min left`
+          : `time ⏰ — keep going or stop?`;
     // Planned end → the one "keep going?" ask, then a hard stop (see onTimeUp).
     if (elapsed >= chunk && !checkpointFired && !session.timeUpAt) {
       checkpointFired = true;
@@ -1103,13 +1129,13 @@ async function onTimeUp(session) {
   const done = current?.steps.filter((s) => s.done).length || 0;
   const total = current?.steps.length || 0;
   const head = `⏰ ${fresh.plannedMin} min — that's the sitting.${total ? ` ${done}/${total} steps.` : ""}`;
-  const body = cur ? `Keep going on “${cur.text}”, or stop here?` : "Everything on the list is checked — done?";
+  const body = cur ? `Keep going on “${cur.text}”, or stop here?` : total ? "Everything on the list is checked — done?" : "Keep going, or stop here?";
   await pushCoach(`${head} ${body}`, {
     kind: "timeup",
     actions: [
       { label: "+5 min", cmd: "more5" },
       { label: "+10 min", cmd: "more10" },
-      { label: cur ? "done ✓" : "finish ✓", cmd: "finish" },
+      { label: cur || !total ? "done ✓" : "finish ✓", cmd: "finish" },
       { label: "stop", cmd: "stop-now" },
     ],
   });
@@ -1179,6 +1205,9 @@ async function saveFiles() {
 function renderFiles() {
   const list = $("files-list");
   list.innerHTML = "";
+  const n = current?.files?.length || 0;
+  $("files-summary").textContent = n ? `📎 Files for the coach · ${n}` : "📎 Add files for the coach";
+  renderFlowSummary();
   if (!current) return;
   for (const f of current.files) {
     const chip = document.createElement("span");
@@ -1446,7 +1475,7 @@ function renderSteps() {
       <input type="checkbox" ${s.done ? "checked" : ""} title="done" />
       <div class="step-body">
         <div class="step-text" contenteditable="true" spellcheck="false"></div>
-        <div class="step-sub"><span class="step-est">${s.estMin} min</span>${s.deliverable ? ` · <span class="step-deliv"></span>` : ""}</div>
+        ${s.deliverable ? `<div class="step-sub"><span class="step-deliv"></span></div>` : ""}
       </div>
       <button class="step-menu-btn" title="smaller · why · move · remove">⋯</button>`;
     row.querySelector(".step-text").textContent = s.text;
@@ -1458,13 +1487,6 @@ function renderSteps() {
       s.doneAt = s.done ? Date.now() : null;
       renderSteps();
       await saveSteps();
-      if (s.done && current.steps.every((x) => x.done)) {
-        await pushCoach("Every step is checked. Turned in?", {
-          kind: "checkpoint",
-          auto: true,
-          actions: [{ label: "finish ✓", cmd: "finish" }, { label: "something's left", cmd: "add-step" }],
-        });
-      }
     });
     const textEl = row.querySelector(".step-text");
     textEl.addEventListener("blur", async () => {
@@ -1484,6 +1506,115 @@ function renderSteps() {
     row.querySelector(".step-menu-btn").addEventListener("click", () => toggleStepMenu(row, s, i));
     wrap.appendChild(row);
   });
+  renderFlowNow();
+}
+
+/** The NOW card's own step input: type, Enter, and it's the step you're on. */
+function flowStepInput(placeholder) {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "flow-first";
+  input.placeholder = placeholder;
+  input.autocomplete = "off";
+  input.addEventListener("keydown", async (e) => {
+    const t = input.value.trim();
+    if (e.key !== "Enter" || !t || !current) return;
+    current.steps.push(...FA.normalizeSteps([{ text: t }], current.assignment, "user"));
+    renderSteps();
+    await saveSteps();
+    $("flow-now").querySelector(".flow-first")?.focus();
+  });
+  return input;
+}
+
+/**
+ * Flow mode's NOW card: the one step to do, big, with a single "Next step".
+ * It is a view of the checklist, not a second one: "Next step" ticks the
+ * real checkbox, so checkpoints, saving and "every step is checked" all run
+ * exactly as before.
+ */
+let flowLastIndex = -1;
+/** The fold's summary line: "All 4 steps · 2 files". */
+function renderFlowSummary() {
+  const nSteps = current?.steps?.length || 0;
+  const nFiles = current?.files?.length || 0;
+  $("flow-more-summary").textContent =
+    (nSteps > 1 ? `All ${nSteps} steps` : "Steps") + (nFiles ? ` · ${nFiles} file${nFiles > 1 ? "s" : ""}` : " & files");
+}
+function renderFlowNow() {
+  const el = $("flow-now");
+  if (!el) return;
+  // A re-render (a file finished attaching, the coach's steps landed) must not
+  // eat what the student is typing into the card's own step box.
+  const typing = el.querySelector(".flow-first");
+  const draft = typing ? { value: typing.value, focused: document.activeElement === typing } : null;
+  renderFlowNowInner(el);
+  const box = el.querySelector(".flow-first");
+  if (draft && box) {
+    box.value = draft.value;
+    if (draft.focused) box.focus();
+  }
+}
+function renderFlowNowInner(el) {
+  el.innerHTML = "";
+  renderFlowSummary();
+  if (!current) return;
+  const steps = current.steps;
+  if (!steps.length) {
+    // The student can always type their own first step; with a coach code the
+    // coach's steps replace this only if they haven't typed one by then.
+    el.innerHTML = `<div class="flow-step flow-ask">What's the first thing you'll do?</div>`;
+    el.appendChild(flowStepInput("e.g. read the prompt, open the worksheet"));
+    if (current.stepsLoading) {
+      const note = document.createElement("div");
+      note.className = "flow-then";
+      note.textContent = "The coach is reading the instructions…";
+      el.appendChild(note);
+    }
+    return;
+  }
+  const i = steps.findIndex((x) => !x.done);
+  if (i === -1) {
+    el.innerHTML = `
+      <div class="flow-step flow-ask">Turned it in?</div>
+      <div class="flow-actions"><button class="primary flow-next">Finish ✓</button></div>
+      <div class="flow-label flow-or">or, what's next?</div>`;
+    el.querySelector(".flow-next").addEventListener("click", () => finishWork(true));
+    el.appendChild(flowStepInput("add the next step"));
+    flowLastIndex = -1;
+    return;
+  }
+  const s = steps[i];
+  const then = steps.slice(i + 1).find((x) => !x.done);
+  el.innerHTML = `
+    <div class="flow-label"></div>
+    <div class="flow-step"></div>
+    <div class="flow-deliv"></div>
+    <div class="flow-actions">
+      <button class="primary flow-next"></button>
+      ${FA.coachBrain === "claude" ? '<button class="flow-smaller" title="Split this step into 2-3 smaller ones">make it smaller</button>' : ""}
+    </div>
+    <div class="flow-then"></div>`;
+  el.querySelector(".flow-label").textContent = steps.length > 1 ? `Step ${i + 1} of ${steps.length}` : "Now";
+  el.querySelector(".flow-step").textContent = s.text;
+  el.querySelector(".flow-deliv").textContent = s.deliverable ? `Done when: ${s.deliverable}` : "";
+  el.querySelector(".flow-next").textContent = then ? "✓ Next step" : "✓ Step done";
+  el.querySelector(".flow-then").textContent = then ? `then: ${then.text}` : "";
+  // A step just got ticked → the new one slides in (motion that answers the tap).
+  if (flowLastIndex !== -1 && i !== flowLastIndex) el.classList.remove("advanced"), void el.offsetWidth, el.classList.add("advanced");
+  flowLastIndex = i;
+  el.querySelector(".flow-next").addEventListener("click", () => {
+    $("steps").querySelector(".step.current input")?.click();
+  });
+  el.querySelector(".flow-smaller")?.addEventListener("click", async (e) => {
+    e.currentTarget.textContent = FA.coachBrain === "claude" ? "🧠 splitting…" : "splitting…";
+    e.currentTarget.disabled = true;
+    const subs = await Promise.resolve(FA.coach.splitStep(current.assignment, s));
+    const j = current.steps.indexOf(s);
+    if (j >= 0 && subs?.length) current.steps.splice(j, 1, ...subs);
+    renderSteps();
+    await saveSteps();
+  });
 }
 
 function toggleStepMenu(row, step, i) {
@@ -1493,7 +1624,7 @@ function toggleStepMenu(row, step, i) {
   const menu = document.createElement("div");
   menu.className = "step-menu";
   menu.innerHTML = `
-    <button data-act="smaller" title="Split this into 2-3 smaller steps">smaller</button>
+    ${FA.coachBrain === "claude" ? '<button data-act="smaller" title="Split this into 2-3 smaller steps">smaller</button>' : ""}
     <button data-act="why" title="Why this step matters for the grade">why</button>
     <button data-act="up" ${i === 0 ? "disabled" : ""}>↑</button>
     <button data-act="down" ${i === current.steps.length - 1 ? "disabled" : ""}>↓</button>
@@ -1592,7 +1723,7 @@ function renderThread(opts = {}) {
   if (!current.thread.length) {
     wrap.innerHTML = settings.coachSpeaksUp
       ? '<div class="empty-note small">the coach will set you up in a second…</div>'
-      : '<div class="empty-note small">ask the coach anything about this one — it only talks when you do.</div>';
+      : '<div class="empty-note small flow-hint">Stuck or unsure? Ask below.</div>';
     return;
   }
   for (const m of current.thread) {
@@ -1822,7 +1953,7 @@ async function explainToChat() {
   const lines = [(r.fromClaude ? "🧠 " : "") + r.tldr];
   if (r.wants.length) lines.push("what the teacher wants:\n• " + r.wants.join("\n• "));
   if (r.traps.length) lines.push("traps:\n• " + r.traps.join("\n• "));
-  lines.push(`▶ first move (~5 min): ${r.firstMove}\nwhole thing: ~${r.estMinutes} min`);
+  if (r.firstMove) lines.push(`▶ first move: ${r.firstMove}`);
   await pushCoach(lines.join("\n\n"), { kind: "explain" });
 }
 
@@ -1882,10 +2013,11 @@ async function runChip(cmd) {
       showWorkTyping();
       const fresh = await Promise.resolve(FA.coach.breakdownSteps(current.assignment));
       $("work-typing")?.remove();
+      if (!fresh.length) return pushCoach("I need the coach connected to break this down. Add your own steps under \"All steps\" for now.");
       current.steps = [...current.steps.filter((s) => s.done), ...fresh];
       renderSteps();
       await saveSteps();
-      return pushCoach(`New checklist: ${fresh.length} steps, first one under 5 minutes. Edit anything that's wrong — tap ⋯ on a step for smaller.`);
+      return pushCoach(`New checklist: ${fresh.length} steps. Edit anything that's wrong — tap ⋯ on a step for smaller.`);
     }
     case "precheck":
       return precheckToChat();
@@ -3359,7 +3491,7 @@ $("photo-input").addEventListener("change", async (e) => {
   await saveSteps();
   const n = r.stepsDone.length;
   await pushCoach(`📷 ${n ? `checked ${n} step${n > 1 ? "s" : ""} from your photo. ` : "nothing on the list is visibly finished yet. "}${r.feedback}`, { kind: "dev" });
-  if (current.steps.every((s) => s.done)) {
+  if (current.steps.length && current.steps.every((s) => s.done)) {
     await pushCoach("That's everything. Turned in?", { kind: "checkpoint", auto: true, actions: [{ label: "finish ✓", cmd: "finish" }] });
   }
 });
@@ -3437,34 +3569,12 @@ async function finishWork(done, extra = {}) {
  * ------------------------------------------------------------------ */
 const DONE_LABELS = { user: "done ✓", portal: "your portal says it's done ✓", steps: "every step checked ✓", doc: "doc finished ✓", stop: "stopped — logged", idle: "clock stopped — you went quiet" };
 
-/**
- * Estimate calibration: how far this course's guesses run from reality, from
- * finished assignments (estMin vs minutes actually logged). The planning
- * fallacy in the interviews was ~5×; showing the number is the fix.
- */
-function estimateCalibration(meta, course) {
-  const ratios = Object.values(meta || {})
-    .filter((m) => m?.done && m.estMin && m.spentMin >= 3 && (!course || m.course === course))
-    .map((m) => m.spentMin / m.estMin)
-    .sort((a, b) => a - b);
-  if (ratios.length < 2) return null;
-  const med = ratios[Math.floor(ratios.length / 2)];
-  return { ratio: Math.round(med * 10) / 10, n: ratios.length };
-}
-
 async function renderDone(a, record, done) {
   $("done-label").textContent = DONE_LABELS[record?.endedBy] || (done ? "done ✓" : "stopped — logged");
   $("done-title").textContent = a?.title || "Focus session";
   const spent = record?.actualMin || 0;
-  const guess = a?.estMin;
-  const bits = [guess ? `${spent} min this sitting · you guessed ~${guess} min for the whole thing` : `${spent} min this sitting`];
+  const bits = [`${spent} min this sitting`];
   if (record?.idleMin) bits.push(`${record.idleMin} quiet min not counted`);
-  if (done && a) {
-    // Remember the guess with the assignment so calibration can use it later.
-    await FA.store.patchAssignmentMeta(a.id, { estMin: a.estMin, course: a.course });
-    const cal = estimateCalibration(await FA.store.getMeta(), a.course);
-    if (cal && cal.ratio >= 1.3) bits.push(`your ${a.course} guesses run ${cal.ratio}× short (${cal.n} finished)`);
-  }
   $("done-stats").textContent = bits.join(" · ");
 
   const deb = $("done-debrief");
@@ -3495,7 +3605,7 @@ async function renderDone(a, record, done) {
     nextPick = assignment;
     next.classList.remove("hidden");
     $("next-title").textContent = assignment.title;
-    $("next-meta").textContent = `${assignment.course} · ~${assignment.estMin} min — ${reason}`;
+    $("next-meta").textContent = `${assignment.course} — ${reason}`;
     $("next-start").onclick = () => smartStart(assignment);
   }
 
@@ -3785,6 +3895,14 @@ $("more-btn").addEventListener("click", async () => {
   } else showView("more");
 });
 $("refresh-btn").addEventListener("click", reloadFromPortal);
+
+/* The line under the clock opens the sitting-length chips (5 · 10 · … 25). */
+$("work-chunk").addEventListener("click", () => {
+  const row = $("chunk-row");
+  if (!$("chunk-chips").children.length) return; // no clock running → nothing to change
+  const open = row.classList.toggle("collapsed") === false;
+  $("work-chunk").setAttribute("aria-expanded", String(open));
+});
 document.querySelectorAll(".time-chip").forEach((c) => c.addEventListener("click", () => setTimeBudget(Number(c.dataset.min))));
 
 $("work-back").addEventListener("click", () => showView("list"));
@@ -4004,7 +4122,7 @@ async function applyBuildFlag() {
     const { build } = await res.json();
     if (build !== "friends") return;
     document.body.classList.add("friends-build");
-    document.querySelectorAll(".dev, #dev-mode-row, #dev-badge").forEach((el) => el.remove());
+    document.querySelectorAll(".dev, #dev-mode-row, #dev-badge, #dev-fold").forEach((el) => el.remove());
     $("mode-select")?.closest(".settings-row")?.remove();
     const s = await FA.store.getSettings();
     if (s.devMode || s.autopilot || s.autoDone || s.nightlyPlan) await FA.store.setSettings({ devMode: false, autopilot: false, autoDone: false, nightlyPlan: false });
