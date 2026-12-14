@@ -4,21 +4,29 @@
  * unchanged from the base commit; openWebsite() in a vm with a fake
  * chrome; the wiring line) and the friends ZIP (package-store.sh copies and
  * checks website/, and a real build into a temp dir contains it).
- * Never touches dist/: the build writes to FA_DIST_DIR.
+ * Never touches dist/: the build writes to FA_DIST_DIR. Never runs git:
+ * the base commit's header and CSS are pinned as SHA-256 hashes below, so
+ * the test passes from a ZIP or a copy with no .git (round 3, item 6).
  * Run: node scripts/test-website-package.js
  */
 const fs = require("fs");
 const os = require("os");
 const vm = require("vm");
 const path = require("path");
+const crypto = require("node:crypto");
 const { spawnSync } = require("child_process");
 const { JSDOM } = require("jsdom");
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
-// The commit this website work branched from; the sidebar header and CSS must match it.
+// The commit this website work branched from; the sidebar header and CSS
+// must match it. Hashes computed once (2026-12-14) from `git show 8c4ab61:...`:
+//   BASE_HEADER_SHA256: the <header>...</header> block of sidepanel/panel.html, UTF-8
+//   BASE_CSS_SHA256:    the raw bytes of sidepanel/panel.css
 const BASE = "8c4ab61";
-const git = (args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
+const BASE_HEADER_SHA256 = "744c7fe92b95ef597cdb3c04c8cff964c9c80618c3ec7e4f316cfba4e049a047";
+const BASE_CSS_SHA256 = "29ad447ecda3f188d0252a5b35c1de9e38c8783c8e6e6b0376e9412d1341898f";
+const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
 
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -48,20 +56,17 @@ function fn(source, start) {
     check("exactly one #website-btn", all.length === 1, String(all.length));
     // Round 2, item 9: the header chip clipped ⚙ at narrow widths, so the
     // header goes back to exactly its base markup and the button moves to ⚙.
-    const base = git(["show", `${BASE}:sidepanel/panel.html`]);
-    const header = (src) => {
-      const m = src.match(/<header[\s\S]*?<\/header>/);
-      return m ? m[0] : null;
-    };
-    check(`header markup is byte-identical to ${BASE}`, base.status === 0 && header(html) !== null && header(html) === header(base.stdout), base.status === 0 ? "header differs" : base.stderr);
+    const m = html.match(/<header[\s\S]*?<\/header>/);
+    const headerHash = m ? sha256(Buffer.from(m[0], "utf8")) : null;
+    check(`header markup is byte-identical to ${BASE}`, headerHash === BASE_HEADER_SHA256, m ? `sha256 ${headerHash}` : "no <header> block");
     check("the header has no website button", !doc.querySelector("header #website-btn"));
     const more = doc.querySelector("#view-more");
     check("it is the first thing inside #view-more", btn && more && more.firstElementChild === btn);
     check("it comes right before the Coach fold", btn && btn.nextElementSibling && btn.nextElementSibling.matches("details.fold"));
     check("it is a full-width button using existing classes (ghost wide)", btn && btn.tagName === "BUTTON" && btn.className === "ghost wide");
     check("its label is Open website", btn && btn.textContent.trim() === "Open website");
-    const css = git(["diff", "--quiet", BASE, "--", "sidepanel/panel.css"]);
-    check(`panel.css has zero diff vs ${BASE}`, css.status === 0, css.status === 1 ? "panel.css changed" : css.stderr);
+    const cssHash = sha256(fs.readFileSync(path.join(ROOT, "sidepanel/panel.css")));
+    check(`panel.css has zero diff vs ${BASE}`, cssHash === BASE_CSS_SHA256, `sha256 ${cssHash}`);
   });
 
   await test("openWebsite()", async () => {
