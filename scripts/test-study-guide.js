@@ -250,7 +250,10 @@ function rejects(fn, code) {
     check("a long topic is cut after redaction, still within 200", cp((await SG().buildRequest({ assignment: { ...assignment, title: "x".repeat(195) + " " + IDN }, files, now: Date.now(), newId, subtle })).request.payload.topic) <= 200);
 
     const red = SG().redactEmails;
-    const kept = ["result=A@np.eye(3)", "A@B.T.dot(x)", "x = A @ B", "torch.matmul(A@B, C)", "print(a@b.c)", "y = A@np.linalg.inv(B)", "w = x@self.weight_t", "z = a@b.T"];
+    // Round 3, item 2: only "(" right after a match whose last label isn't a
+    // plausible real TLD keeps it. w = x@self.weight_t is now redacted (prose
+    // privacy wins over code that looks like an address).
+    const kept = ["result=A@np.eye(3)", "A@B.T.dot(x)", "x = A @ B", "torch.matmul(A@B, C)", "print(a@b.c)", "y = A@np.linalg.inv(B)", "z = a@b.T"];
     const mangled = kept.filter((s) => red(s) !== s);
     check("code and math with @ are left unchanged", mangled.length === 0, mangled.map((s) => `${s} -> ${red(s)}`).join(" | "));
     const emails = {
@@ -260,6 +263,14 @@ function rejects(fn, code) {
       [`see ${IDN}`]: "see [email]",
       [`see ${PUNY}!`]: "see [email]!",
       "über@straße.de": "[email]",
+      // Round 3, item 2: these leaked through the code exemption.
+      "teacher@school.edu(office hours)": "[email](office hours)",
+      "**_teacher@school.edu_**": "**[email]_**",
+      "ask ms.k@school.org(room 4)": "ask [email](room 4)",
+      "mail rep@club.io(after 3)": "mail [email](after 3)",
+      "kid@district.us(cc mom)": "[email](cc mom)",
+      "first.last@sample.xn--p1ai(home)": "[email](home)",
+      "w = x@self.weight_t": "w = [email]_t",
     };
     const wrong = Object.entries(emails).filter(([s, want]) => red(s) !== want);
     check("real addresses are still redacted (with punctuation around them)", wrong.length === 0, wrong.map(([s]) => `${s} -> ${red(s)}`).join(" | "));
