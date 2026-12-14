@@ -343,6 +343,43 @@ const flagsOf = (rows, i) => Object.values(rows[i].flags).filter(Boolean).length
     check("9: lib/priority.js still marks it behind", FA.isBehind(ranked[0]) === true);
   });
 
+  /* ---- Task 3: the portal overlay badge. ---- */
+
+  /* Case 10: badgeFor says MISSING only for Blackbaud's flag. */
+  await runCase("case 10", () => {
+    const src = fs.readFileSync(path.join(root, "overlay", "coach-overlay.js"), "utf8");
+    const start = src.indexOf("function badgeFor(a)");
+    // Loud failure: a rename must not let this case pass silently.
+    if (start < 0) throw new Error("function badgeFor(a) not found in overlay/coach-overlay.js");
+    const end = src.indexOf("\n  }\n", start);
+    if (end < 0) throw new Error("end of badgeFor not found");
+    const badgeSrc = src.slice(start, end + 5);
+
+    const startHere = item({ title: "Reading response 111", days: 1 });
+    const make = () => vm.createContext({
+      document: { createElement: () => ({ dataset: {}, className: "", textContent: "", title: "" }) },
+      pick: { assignment: { id: startHere.id }, reason: "Start with this one" },
+      FA: { hoursUntil: FA.hoursUntil },
+    });
+    const badge = (a) => {
+      const ctx = make();
+      return vm.runInContext(`${badgeSrc}; badgeFor`, ctx)(a);
+    };
+
+    const pickBadge = badge(startHere);
+    check("10: the pick -> START HERE", pickBadge.textContent === "▶ START HERE" && /fa-badge-start/.test(pickBadge.className), pickBadge.textContent);
+    const miss = badge(item({ title: "Reading response 112", days: -3, missing: true }));
+    check("10: a.missing -> red badge reading MISSING", miss.textContent === "MISSING" && /fa-badge-overdue/.test(miss.className), `${miss.className} / ${miss.textContent}`);
+    const past = badge(item({ title: "Reading response 113", days: -2 }));
+    check("10: unflagged past due -> neutral dot badge", /fa-badge-dot/.test(past.className) && !/fa-badge-overdue/.test(past.className), past.className);
+    check("10: unflagged past due text starts 'was due'", past.textContent.startsWith("was due"), past.textContent);
+    check("10: unflagged past due avoids missing/overdue/late", NEUTRAL_WORDS(past.textContent) && NEUTRAL_WORDS(past.title), `${past.textContent} / ${past.title}`);
+    const soon = badge(item({ title: "Reading response 114", days: 10 / 24 }));
+    check("10: due in 10h -> due soon", soon.textContent === "due soon", soon.textContent);
+    const later = badge({ ...item({ title: "Reading response 115", days: 5 }), estMin: 30 });
+    check("10: due in 5 days -> ~30m", later.textContent === "~30m", later.textContent);
+  });
+
   console.log(results.join("\n"));
   console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
   process.exit(failed ? 1 : 0);

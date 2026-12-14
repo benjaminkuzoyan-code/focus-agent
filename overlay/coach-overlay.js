@@ -6,7 +6,7 @@
  *
  *   1. BADGES — find the portal's own assignment rows by their title text
  *      and pin priority badges on them ("START HERE" on the coach's pick,
- *      overdue/due-soon flags on the rest). MutationObserver re-applies
+ *      missing/due-soon flags on the rest). MutationObserver re-applies
  *      when the portal SPA re-renders.
  *
  *   2. COACH BUBBLE — a floating widget (shadow DOM, bottom-right) showing
@@ -82,9 +82,15 @@
       badge.className = "fa-badge fa-badge-start";
       badge.textContent = "▶ START HERE";
       badge.title = pick.reason;
-    } else if (FA.hoursUntil(a.dueDate) < 0) {
+    } else if (a.missing) {
+      // Blackbaud's own teacher flag: the only thing that earns the red badge.
       badge.className = "fa-badge fa-badge-overdue";
-      badge.textContent = "OVERDUE";
+      badge.textContent = "MISSING";
+    } else if (FA.hoursUntil(a.dueDate) < 0) {
+      // Past due but not flagged: Blackbaud never says it's missing, so we don't either.
+      badge.className = "fa-badge fa-badge-dot";
+      badge.textContent = `was due ${new Date(a.dueDate).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+      badge.title = "Not ticked complete on Blackbaud";
     } else if (FA.hoursUntil(a.dueDate) < 30) {
       badge.className = "fa-badge fa-badge-soon";
       badge.textContent = "due soon";
