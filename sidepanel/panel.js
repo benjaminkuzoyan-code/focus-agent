@@ -1894,6 +1894,30 @@ async function chatBrain(messages, focus = null, typingEl = null) {
   }
 }
 
+// Drive PDFs and by-eye scans need Google's file hosts, so the coach offers ONE
+// button the first time a file needs them (once per panel session). Chrome only
+// grants a permission request that starts inside the click itself, so the request
+// is the first statement of the click handler, before anything is waited on.
+let googleFilesOffered = false;
+function offerGoogleFiles(wrap) {
+  if (!googleFilesNeeded || googleFilesOffered || !wrap) return;
+  googleFilesOffered = true;
+  const el = document.createElement("div");
+  el.className = "msg coach";
+  const btn = document.createElement("button");
+  btn.className = "mini-btn";
+  btn.textContent = "Allow reading Google files";
+  btn.addEventListener("click", async () => {
+    const asking = chrome.permissions.request({ origins: [...FA.coursework.GOOGLE_FILE_ORIGINS] });
+    btn.disabled = true;
+    const granted = await asking.catch(() => false);
+    el.textContent = granted ? "Thanks. I'll read those files on your next message." : "Okay. I'll keep reading your Google Docs only.";
+  });
+  el.appendChild(btn);
+  wrap.appendChild(el);
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
 async function sendWork(text) {
   if (!current) return;
   const msg = (text ?? $("work-input").value).trim();
@@ -1949,6 +1973,7 @@ async function sendWork(text) {
   const { reply } = await Promise.resolve(FA.coach.chat(current.thread, context));
   $("work-typing")?.remove();
   await pushCoach(await applyDocOpsFromReply(reply, target, googleConnected));
+  offerGoogleFiles($("work-messages")); // after the render, which clears the message list
   } catch (e) {
     console.warn("[Focus Agent] chat failed:", e.message);
     await pushCoach("The coach didn't answer that one — try again in a sec.", { kind: "nudge" });
@@ -3956,6 +3981,7 @@ async function sendChat(text) {
   chatHistory = chatHistory.slice(-40);
   await chrome.storage.local.set({ chatHistory });
   renderChatMessages({ scrollTo: "lastTop" });
+  offerGoogleFiles($("chat-messages")); // after the render, which clears the message list
 }
 
 /* ------------------------------------------------------------------ *

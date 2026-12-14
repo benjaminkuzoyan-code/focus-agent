@@ -698,6 +698,23 @@ defineCase("expand no permission", async () => {
   check("expand no-permission: doc text still flows and needsPermission is set", r.files.length === 1 && r.needsPermission === true);
 });
 
+defineCase("expand scan export fails", async () => {
+  // Teacher handouts often have download/export turned off: the by-eye read cannot start, and must not retry every question.
+  const w = newWorld();
+  addItem(w, { title: "Assignment 7", days: 2, files: [{ type: "doc", label: "Assignment 7", text: "Doc text.", images: 2, imageAlts: ["", ""] }] });
+  const env = makeEnv(w);
+  const reader = FA.coursework.create(env.deps);
+  const ask = makeAsk(w, env, reader);
+  await ask("drill me on precalc");
+  await reader.scansIdle();
+  const exportTries = env.calls.pdfs.length;
+  const q2 = await ask("drill me on precalc");
+  await reader.scansIdle();
+  check("expand export-fails: the export was tried once", exportTries === 1, String(exportTries));
+  check("expand export-fails: the next question does not try again", env.calls.pdfs.length === 1 && env.calls.pages.length === 0);
+  check("expand export-fails: doc text still flows with an honest reason", q2.files.length === 1 && q2.report.files[0].outcome === "read_partly" && q2.report.files[0].reason === "images not read: couldn't open the file as a PDF", JSON.stringify(q2.report.files[0]));
+});
+
 defineCase("expand wiring", () => {
   const google = readSrc("lib", "google.js");
   const parse = sliceFn(google, "  function parseMobileBasic(", "\n  }\n");
