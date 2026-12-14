@@ -158,6 +158,15 @@ function makeChrome(seed, { failSet } = {}) {
       storage: { local, onChanged: { addListener: (fn) => listeners.push(fn) } },
       runtime: { id: "test", getURL: (p) => "chrome-extension://test/" + p },
     },
+    /** A removal made by someone else (another tab): not counted as a website write. */
+    externalRemove(ks) {
+      const changes = {};
+      for (const k of ks) {
+        changes[k] = { oldValue: clone(store[k]) };
+        delete store[k];
+      }
+      emit(changes);
+    },
     /** A write made by someone else (the sidebar): not counted as a website write. */
     external(obj) {
       const changes = {};
@@ -171,21 +180,32 @@ function makeChrome(seed, { failSet } = {}) {
 }
 
 /** Stubbed fetch: only the hosted coach answers; /coach goes to `coach(body)`. */
-function makeFetch({ methods = ["chat", "practiceTest", "studyGuide"], coach } = {}) {
+function makeFetch({ methods = ["chat", "practiceTest", "studyGuide"], coach, otherHealthHold } = {}) {
   const calls = [];
+  let liveMethods = methods;
   const fn = async (url, init) => {
     const u = String(url);
     const body = init && init.body ? JSON.parse(init.body) : null;
-    calls.push({ url: u, body });
+    calls.push({ url: u, body, headers: (init && init.headers) || {} });
+    // otherHealthHold keeps another server's health check pending (a probe still in flight).
+    if (!u.startsWith(HOSTED) && u.endsWith("/health") && otherHealthHold) await otherHealthHold;
     if (!u.startsWith(HOSTED)) throw new TypeError("Failed to fetch");
-    if (u.endsWith("/health")) return { ok: true, status: 200, json: async () => ({ ok: true, auth: true, who: "student-1", role: "student", methods }) };
+    if (u.endsWith("/health")) return { ok: true, status: 200, json: async () => ({ ok: true, auth: true, who: "student-1", role: "student", methods: liveMethods }) };
     if (u.endsWith("/coach")) {
       const out = await (coach || ((b) => envelope(b.payload, resultFor(b.payload))))(body);
       return { ok: true, status: 200, json: async () => out };
     }
     throw new TypeError("Failed to fetch");
   };
-  return { fn, calls, coachCalls: () => calls.filter((c) => c.url.endsWith("/coach")) };
+  return {
+    fn,
+    calls,
+    coachCalls: () => calls.filter((c) => c.url.endsWith("/coach")),
+    /** The server changes what it offers (e.g. a chat-only server). */
+    setMethods: (m) => {
+      liveMethods = m;
+    },
+  };
 }
 
 function fakeLocks() {
@@ -202,7 +222,7 @@ function fakeLocks() {
   };
 }
 
-async function boot({ seed = baseSeed(), fetch = makeFetch(), failSet, confirmValue = true, hash = "" } = {}) {
+async function boot({ seed = baseSeed(), fetch = makeFetch(), failSet, confirmValue = true, hash = "", digestGate } = {}) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => errors.push("jsdomError: " + (e.detail?.stack || e.message)));
@@ -218,7 +238,15 @@ async function boot({ seed = baseSeed(), fetch = makeFetch(), failSet, confirmVa
     virtualConsole: vc,
     beforeParse(window) {
       window.chrome = harness.chrome;
-      Object.defineProperty(window, "crypto", { value: webcrypto });
+      // digestGate holds SHA-256 (the hashing step) until the test releases it.
+      const crypto = digestGate
+        ? {
+            getRandomValues: (a) => webcrypto.getRandomValues(a),
+            randomUUID: () => webcrypto.randomUUID(),
+            subtle: { digest: async (alg, data) => { await digestGate; return webcrypto.subtle.digest(alg, data); } },
+          }
+        : webcrypto;
+      Object.defineProperty(window, "crypto", { value: crypto });
       window.TextEncoder = TextEncoder;
       window.TextDecoder = TextDecoder;
       window.fetch = fetch.fn;
@@ -630,6 +658,176 @@ async function openStudy(t, id) {
   await test("print styles", () => {
     const css = fs.readFileSync(path.join(WEB, "website.css"), "utf8");
     check("website.css has an @media print block", /@media\s+print\s*{/.test(css));
+  });
+
+  /* ------------- review fix round, 1: the preview is frozen ------------- */
+
+  // Two files of more than 6,000 characters: the preview shows about 6,000 each.
+  const bigFiles = () => [
+    { id: "big-1", kind: "doc", title: "Big one", text: "Cells make ATP. ".repeat(800), addedAt: 1 },
+    { id: "big-2", kind: "doc", title: "Big two", text: "Plants make sugar. ".repeat(700), addedAt: 2 },
+  ];
+  const STALE = "Your files changed. Check them again.";
+  // Visible, not just present: the notice sits hidden in every preview.
+  const staleShown = (t) => !!t.$("#preview-stale") && !t.$("#preview-stale").hidden && t.text("#preview-stale").includes(STALE);
+
+  await test("review 1: file removed during the preview", async () => {
+    const f = makeFetch();
+    const t = await boot({ seed: baseSeed({ meta: { [A.id]: { files: bigFiles() } } }), fetch: f });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    check("preview shows about 12,000 characters for both files", totalOf(t) === 12000, String(totalOf(t)));
+    t.harness.external({ sessions: [] });
+    await sleep(30);
+    check("an unrelated data change keeps the preview usable", !!t.$("#preview") && t.$("#send-guide").disabled === false && !staleShown(t));
+    t.harness.external({ assignmentMeta: { [A.id]: { files: [bigFiles()[0]] } } });
+    await waitFor(() => staleShown(t));
+    check("removing a file in the sidebar says the files changed", staleShown(t), t.text("#preview"));
+    check("removing a file disables Send", t.$("#send-guide") && t.$("#send-guide").disabled === true);
+    t.click("#send-guide");
+    await sleep(30);
+    check("no /coach request after the files changed", f.coachCalls().length === 0, String(f.coachCalls().length));
+    check("a Check again button rebuilds the preview", !!t.$("#preview-recheck"));
+    t.click("#preview-recheck");
+    await sleep(10);
+    check("rebuilt preview lists the one remaining file", t.$$("#preview .source-row").length === 1 && !staleShown(t) && t.$("#send-guide").disabled === false);
+    const shown = totalOf(t);
+    t.click("#send-guide");
+    await waitFor(() => f.coachCalls().length === 1);
+    const sent = f.coachCalls()[0].body.payload.learningContext.sources;
+    check("Send transmits exactly what the rebuilt preview showed", sent.length === 1 && cp(sent[0].text) === shown, `${sent.map((s) => cp(s.text)).join(",")} vs ${shown}`);
+    t.close();
+  });
+
+  await test("review 1: file text changed during the preview", async () => {
+    const f = makeFetch();
+    const t = await boot({ seed: baseSeed({ meta: { [A.id]: { files: bigFiles() } } }), fetch: f });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    const changed = bigFiles();
+    changed[1].text = "Totally different notes. ".repeat(600);
+    t.harness.external({ assignmentMeta: { [A.id]: { files: changed } } });
+    await waitFor(() => staleShown(t));
+    check("changed file text says the files changed", staleShown(t), t.text("#preview"));
+    check("changed file text disables Send", t.$("#send-guide").disabled === true);
+    t.click("#send-guide");
+    await sleep(30);
+    check("no /coach request after the text changed", f.coachCalls().length === 0);
+    t.close();
+  });
+
+  /* ------------ review fix round, 2: the pinned coach config ------------ */
+
+  const OLD_SERVER = "This coach server can't make study guides.";
+
+  await test("review 2: server goes chat-only while the preview is open", async () => {
+    const f = makeFetch();
+    const t = await boot({ fetch: f });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    check("Send starts enabled", t.$("#send-guide").disabled === false);
+    f.setMethods(["chat"]);
+    t.harness.external({ settings: { ...HOSTED_SETTINGS, bridgeToken: "chat-only-code" } });
+    await sleep(20);
+    await t.window.FA.site.coachReady;
+    await sleep(20);
+    check("preview stays open", !!t.$("#preview"));
+    check("Send is disabled after the switch", t.$("#send-guide").disabled === true);
+    check("the preview says the server can't make guides", t.text("#preview").includes(OLD_SERVER), t.text("#preview"));
+    t.click("#send-guide");
+    await sleep(30);
+    check("no /coach request to the chat-only server", f.coachCalls().length === 0, String(f.coachCalls().length));
+    f.setMethods(["chat", "studyGuide"]);
+    t.harness.external({ settings: { ...HOSTED_SETTINGS, bridgeToken: "newer-code" } });
+    await sleep(20);
+    await t.window.FA.site.coachReady;
+    await sleep(20);
+    check("Send comes back once the new probe passes", t.$("#send-guide").disabled === false && !t.text("#preview").includes(OLD_SERVER));
+    t.click("#send-guide");
+    await waitFor(() => f.coachCalls().length === 1);
+    const call = f.coachCalls()[0];
+    check("the request goes to the probed server with the probed code", call && call.url === HOSTED + "/coach" && call.headers["X-FA-Token"] === "newer-code", call ? JSON.stringify(call.headers) : "none");
+    t.close();
+  });
+
+  await test("review 2: bridge changed while hashing", async () => {
+    let releaseDigest;
+    let releaseHealth;
+    const gate = new Promise((r) => { releaseDigest = r; });
+    const hold = new Promise((r) => { releaseHealth = r; });
+    const f = makeFetch({ otherHealthHold: hold });
+    const t = await boot({ fetch: f, digestGate: gate });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    await sleep(10);
+    check("job is waiting on hashing", t.text("#study-status").includes("Making your guide…"));
+    t.harness.external({ settings: { bridgeUrl: "https://other.example.test", bridgeToken: "other-code" } });
+    await sleep(20);
+    // Hashing ends while the new server's health check is still pending.
+    releaseDigest();
+    await sleep(60);
+    check("no /coach request to any server before the new probe", f.coachCalls().length === 0, f.coachCalls().map((c) => c.url).join(","));
+    releaseHealth();
+    await t.window.FA.site.coachReady;
+    await sleep(30);
+    check("no /coach request to any server", f.coachCalls().length === 0, f.coachCalls().map((c) => c.url).join(","));
+    check("nothing saved", t.guideKeys().length === 0);
+    check("the student is told to connect the coach", t.text("#study-status").includes("Connect the coach in the sidebar first"), t.text("#study-status"));
+    t.close();
+  });
+
+  await test("review 2: same server, new code during hashing, then retry", async () => {
+    let releaseDigest;
+    const gate = new Promise((r) => { releaseDigest = r; });
+    const f = makeFetch();
+    const t = await boot({ fetch: f, digestGate: gate });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    await sleep(10);
+    t.harness.external({ settings: { ...HOSTED_SETTINGS, bridgeToken: "second-code" } });
+    await sleep(20);
+    await t.window.FA.site.coachReady;
+    releaseDigest();
+    await sleep(60);
+    check("a job started under the old code is not sent under the new one", f.coachCalls().length === 0, String(f.coachCalls().length));
+    check("the student is told the coach changed", t.text("#study-status").includes("Your coach settings changed."), t.text("#study-status"));
+    const retry = [...t.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    check("Try again is offered once the new probe passed", !!retry);
+    if (retry) retry.click();
+    await waitFor(() => f.coachCalls().length === 1);
+    const call = f.coachCalls()[0];
+    check("retry goes to the newly probed config", call && call.headers["X-FA-Token"] === "second-code", call ? JSON.stringify(call.headers) : "none");
+    t.close();
+  });
+
+  await test("review 2: retry after a switch to a chat-only server", async () => {
+    let fail = true;
+    const f = makeFetch({ coach: (b) => (fail ? { error: "The coach is busy. Try again." } : envelope(b.payload, resultFor(b.payload))) });
+    const t = await boot({ fetch: f });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    await waitFor(() => t.text("#study-status").includes("The coach is busy."));
+    fail = false;
+    f.setMethods(["chat"]);
+    t.harness.external({ settings: { ...HOSTED_SETTINGS, bridgeToken: "chat-only-code" } });
+    await sleep(20);
+    await t.window.FA.site.coachReady;
+    await sleep(20);
+    const retry = [...t.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    if (retry) retry.click();
+    await sleep(30);
+    check("no retry reaches a chat-only server", f.coachCalls().length === 1, String(f.coachCalls().length));
+    check("the status says the server can't make guides", t.text("#study-status").includes(OLD_SERVER), t.text("#study-status"));
+    t.close();
   });
 
   /* ----------------------------- write log ----------------------------- */

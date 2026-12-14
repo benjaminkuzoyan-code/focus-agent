@@ -38,6 +38,8 @@
     site.coachReady = check;
     return check;
   }
+  // Study re-probes when a guide request finds the coach settings changed (review 2).
+  site.recheckCoach = startCoach;
 
   async function loadData() {
     const [cache, meta, sessions] = await Promise.all([FA.store.getCachedAssignments(), FA.store.getMeta(), FA.store.getSessions()]);

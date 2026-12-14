@@ -17,6 +17,7 @@
     oldServer: "This coach server can't make study guides. Switch to the hosted coach in the sidebar (⚙ → coach server).",
     noFiles: "Add files in the sidebar first (📎)",
     nothing: "Nothing to study yet. Open the sidebar on your school portal first.",
+    filesChanged: "Your files changed. Check them again.",
   };
 
   // One Study tab, one state. The job is the guide being made right now:
@@ -26,6 +27,9 @@
     mode: "pick", // "pick" | "preview" | "reading"
     pickId: null,
     selected: null, // file keys ticked in the preview (null = default)
+    // The files the preview showed, frozen when it opened. Send uses exactly
+    // these, never a fresh read of the sidebar's files (review 1).
+    snapshot: null, // {assignmentId, files, sig}
     job: null,
     notice: null, // {kind: "ready", guide, saveWarning, title} | {kind: "error", text, job} | {kind: "missing", guideId}
     guide: null,
@@ -34,6 +38,7 @@
   let root = null;
   let ctx = null;
   let statusBox = null;
+  let previewCtl = null; // {refresh} for the open preview, so updates keep focus
 
   const SG = () => FA.studyGuide;
   const ranked = () => (ctx && ctx.data ? ctx.data.ranked : []);
@@ -43,15 +48,62 @@
     return Array.isArray(files) ? files : [];
   };
 
-  /** The first thing stopping a guide, as a sentence, or null when it can be made. */
-  function gateFor(a) {
+  /** Why the coach can't make a guide right now, as a sentence, or null. */
+  function coachGate() {
     if (!site.coachSettled) return MSG.checking;
     if (FA.coachBrain !== "claude") return MSG.connect;
     const methods = FA.bridgeHealth && FA.bridgeHealth.methods;
     if (!Array.isArray(methods) || !methods.includes("studyGuide")) return MSG.oldServer;
+    return null;
+  }
+
+  /** The first thing stopping a guide, as a sentence, or null when it can be made. */
+  function gateFor(a) {
+    const coach = coachGate();
+    if (coach) return coach;
     if (!a) return MSG.nothing;
     if (!SG().usableFiles(filesOf(a)).length) return MSG.noFiles;
     return null;
+  }
+
+  /**
+   * The coach config whose /health passed with studyGuide listed, or null.
+   * The guide request goes to exactly this {url, token} (review 2).
+   */
+  function pinBridge() {
+    if (coachGate()) return null;
+    const h = FA.bridgeHealth;
+    if (!h || !h.sig || !h.bridge || !h.bridge.url) return null;
+    return Object.freeze({ sig: h.sig, bridge: Object.freeze({ url: String(h.bridge.url), token: String(h.bridge.token || "") }) });
+  }
+
+  /**
+   * Last check before anything leaves: settings still name the pinned
+   * server + code, and the current probe is that same, passing one. A
+   * stale, failed or newer probe means don't send.
+   */
+  async function stillPinned(pin) {
+    let settings = null;
+    try {
+      ({ settings } = await chrome.storage.local.get("settings"));
+    } catch {
+      return false;
+    }
+    const now = pinBridge();
+    return Boolean(pin && now && now.sig === pin.sig && FA.bridgeSig(settings && settings.bridgeUrl, settings && settings.bridgeToken) === pin.sig);
+  }
+
+  /** The usable files as plain copies, and a fingerprint to spot any change. */
+  function liveFiles(a) {
+    return SG().usableFiles(filesOf(a)).map((f) => Object.freeze({ id: f.id, title: f.title, text: f.text }));
+  }
+  const filesSig = (files) => JSON.stringify(files.map((f) => [f.id == null ? null : String(f.id), String(f.title || ""), f.text]));
+
+  /** True when the sidebar's files no longer match what the preview showed. */
+  function snapshotStale() {
+    const snap = state.snapshot;
+    const a = currentAssignment();
+    return !snap || !a || String(a.id) !== snap.assignmentId || filesSig(liveFiles(a)) !== snap.sig;
   }
 
   /* ------------------------------- drawing ------------------------------- */
@@ -87,8 +139,9 @@
       lines.push(
         site.el("div", { className: "notice error" }, [
           line(n.text),
-          // Try again resends the same captured job, never different files (R5).
-          n.job
+          // Try again resends the same captured job, never different files (R5),
+          // and only while the coach can take it (review 2).
+          n.job && !coachGate()
             ? site.button("Try again", "btn chip-btn", () => {
                 state.notice = null;
                 send(n.job);
@@ -111,8 +164,10 @@
       statusBox = site.el("div", { id: "study-status", className: "status", attrs: { "aria-live": "polite", role: "status" } });
     }
     if (state.mode === "reading" && state.guide) return drawReader();
-    if (state.mode === "preview" && currentAssignment() && !gateFor(currentAssignment())) return drawPreview();
+    if (state.mode === "preview" && state.snapshot && currentAssignment()) return drawPreview();
     state.mode = "pick";
+    state.snapshot = null;
+    previewCtl = null;
     drawPick();
   }
 
@@ -184,8 +239,13 @@
     return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString([], { month: "short", day: "numeric" });
   }
 
+  /** Freeze the files now: the preview shows them and Send sends them (review 1). */
   function openPreview() {
     if (state.job) return;
+    const a = currentAssignment();
+    if (!a) return;
+    const files = Object.freeze(liveFiles(a));
+    state.snapshot = Object.freeze({ assignmentId: String(a.id), files, sig: filesSig(files) });
     state.mode = "preview";
     state.selected = null;
     draw();
@@ -194,7 +254,7 @@
   function drawPreview() {
     const { el, button } = site;
     const a = currentAssignment();
-    const files = filesOf(a);
+    const files = state.snapshot.files;
     const first = SG().previewSources(files, state.selected);
     if (!state.selected) state.selected = new Set(first.rows.filter((r) => r.selected).map((r) => r.id));
 
@@ -215,10 +275,16 @@
 
     const total = el("p", { id: "preview-total" });
     const warn = el("p", { className: "gate", text: `Pick up to ${SG().LIMITS.maxSources} files.` });
+    const coachLine = el("p", { id: "preview-coach", className: "gate" });
+    const stale = el("div", { id: "preview-stale", className: "notice error" }, [
+      line(MSG.filesChanged),
+      button("Check again", "btn chip-btn", openPreview, "preview-recheck"),
+    ]);
     const sendBtn = button("Send", "btn primary", () => send(), "send-guide");
 
     // Re-plan on every tick and update in place (keeps keyboard focus), so
-    // the sizes and the total always equal what Send will send.
+    // the sizes and the total always equal what Send will send. Also runs
+    // when the files or the coach settings change while the preview is open.
     function refresh() {
       const pv = SG().previewSources(files, state.selected);
       for (const r of pv.rows) {
@@ -227,9 +293,15 @@
       total.textContent = `About ${pv.totalSend.toLocaleString()} characters in all`;
       const tooMany = pv.selectedCount > SG().LIMITS.maxSources;
       warn.hidden = !tooMany;
-      sendBtn.disabled = pv.selectedCount === 0 || tooMany;
+      const changed = snapshotStale();
+      stale.hidden = !changed;
+      const gate = coachGate();
+      coachLine.textContent = gate || "";
+      coachLine.hidden = !gate;
+      sendBtn.disabled = pv.selectedCount === 0 || tooMany || changed || Boolean(gate);
     }
     refresh();
+    previewCtl = { refresh };
 
     const preview = el("section", { id: "preview", className: "card preview" }, [
       el("h2", { text: "We'll send these files to your coach" }),
@@ -237,6 +309,8 @@
       el("ul", { className: "source-list" }, rows),
       total,
       warn,
+      coachLine,
+      stale,
       el("div", { className: "row" }, [
         sendBtn,
         button("Back", "btn ghost", () => {
@@ -307,15 +381,19 @@
 
   /* ------------------------------- making ------------------------------- */
 
-  /** Copy everything the guide needs, synchronously, before any await (R1). */
+  /**
+   * Copy everything the guide needs, synchronously, before any await (R1).
+   * The files are the preview's frozen snapshot; if the sidebar's files
+   * changed since, there is no job (review 1).
+   */
   function captureJob() {
     const a = currentAssignment();
-    if (!a) return null;
-    const files = SG().usableFiles(filesOf(a)).map((f) => ({ id: f.id, title: f.title, text: f.text }));
+    const snap = state.snapshot;
+    if (!a || !snap || snapshotStale()) return null;
     const selectedIds = state.selected ? [...state.selected] : null;
     return Object.freeze({
       assignment: Object.freeze({ id: String(a.id), title: String(a.title || ""), course: String(a.course || "") }),
-      files,
+      files: snap.files,
       selectedIds,
     });
   }
@@ -323,25 +401,40 @@
   function send(retryJob) {
     if (state.job) return; // one at a time: a double click sends once
     const job = retryJob || captureJob();
-    if (!job) return;
+    // Pin the coach config now; a fresh Send and Try again both need a
+    // passing probe that lists studyGuide (review 2).
+    const pin = pinBridge();
+    if (!job || !pin) {
+      draw();
+      return;
+    }
     state.job = job;
     state.notice = null;
     state.mode = "pick";
+    state.snapshot = null;
+    previewCtl = null;
     draw();
-    run(job);
+    run(job, pin);
   }
 
-  async function run(job) {
+  async function run(job, pin) {
     let guide = null;
     try {
-      await site.coachReady;
       const { request, names } = await SG().buildRequest({ assignment: job.assignment, files: job.files, selectedIds: job.selectedIds });
-      const result = await FA.coach.studyGuide(request);
+      // Hashing awaited, so settings may have changed meanwhile: check again
+      // right before dispatch. No await between this check and the fetch.
+      if (!(await stillPinned(pin))) {
+        const err = new Error("coach settings changed");
+        err.code = "coach-changed";
+        throw err;
+      }
+      const result = await FA.coach.studyGuide(request, { bridge: pin.bridge });
       guide = SG().makeGuide({ request, names, result, assignment: job.assignment, now: Date.now() });
     } catch (err) {
       // Never retry with different files on our own (R5): say it, offer Try again.
       state.job = null;
       state.notice = { kind: "error", text: SG().errorMessage(err), job };
+      if (err && err.code === "coach-changed" && site.recheckCoach) site.recheckCoach();
       draw();
       return;
     }
@@ -382,6 +475,12 @@
         } else if (state.mode === "preview") {
           state.mode = "pick";
         }
+      } else if (state.mode === "preview") {
+        // Files or coach changed under an open preview: update it in place.
+        // A change disables Send; it never swaps in the new files (review 1, 2).
+        if (previewCtl) previewCtl.refresh();
+        drawStatus();
+        return;
       } else if (state.mode !== "pick" || (c.reason === "guides" && state.job)) {
         return;
       }

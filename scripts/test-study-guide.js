@@ -18,13 +18,14 @@ const { spawnSync } = require("child_process");
 
 globalThis.FA = {};
 // ClaudeCoach reads its bridge settings from chrome.storage and posts with fetch.
+let settingsReads = 0;
 globalThis.chrome = {
-  storage: { local: { get: async () => ({ settings: { bridgeUrl: "https://coach.example.test", bridgeToken: "test-code" } }) } },
+  storage: { local: { get: async () => { settingsReads += 1; return { settings: { bridgeUrl: "https://coach.example.test", bridgeToken: "test-code" } }; } } },
 };
 let fetchImpl = async () => { throw new Error("fetch not stubbed"); };
 const posted = [];
 globalThis.fetch = async (url, init) => {
-  posted.push({ url, body: init && init.body ? JSON.parse(init.body) : null });
+  posted.push({ url, body: init && init.body ? JSON.parse(init.body) : null, headers: (init && init.headers) || {} });
   return fetchImpl(url, init);
 };
 for (const file of [["adapters", "schema.js"], ["lib", "priority.js"], ["lib", "study-guide.js"], ["lib", "ai.js"]]) {
@@ -505,16 +506,38 @@ function rejects(fn, code) {
   const envelope = (req, result, over = {}) => ({ ok: true, result: { requestId: req.requestId, inputRevision: req.inputRevision, result, ...over } });
   const reply = (body) => async () => ({ json: async () => body });
 
+  // The config whose /health passed. Deliberately not what settings say.
+  const PIN = { url: "https://pinned.example.test", token: "pinned-code" };
+
   await test("ClaudeCoach.studyGuide", async () => {
     const coach = new globalThis.FA.ClaudeCoach();
     const req = built.request;
     posted.length = 0;
     delays.length = 0;
+    settingsReads = 0;
     fetchImpl = reply(envelope(req, goodResult(sources)));
-    const result = await coach.studyGuide(req);
-    check("posts method studyGuide with the request verbatim", posted.length === 1 && posted[0].url === "https://coach.example.test/coach" && posted[0].body.method === "studyGuide" && JSON.stringify(posted[0].body.payload) === JSON.stringify(req));
+    const result = await coach.studyGuide(req, { bridge: PIN });
+    check("posts method studyGuide with the request verbatim", posted.length === 1 && posted[0].body.method === "studyGuide" && JSON.stringify(posted[0].body.payload) === JSON.stringify(req));
+    check("posts to the pinned bridge, not the one in settings", posted[0] && posted[0].url === "https://pinned.example.test/coach", posted[0] && posted[0].url);
+    check("sends the pinned code", posted[0] && posted[0].headers["X-FA-Token"] === "pinned-code", posted[0] && JSON.stringify(posted[0].headers));
+    check("does not reload settings", settingsReads === 0, String(settingsReads));
     check("waits up to 90 s", delays.includes(90000), delays.join(","));
     check("returns the validated result", result && result.title === "Cell energy");
+
+    posted.length = 0;
+    let noPin = null;
+    try {
+      await coach.studyGuide(req);
+    } catch (e) {
+      noPin = e;
+    }
+    check("without a pinned bridge it refuses with no-coach and posts nothing", noPin && noPin.code === "no-coach" && posted.length === 0, noPin ? noPin.message : "resolved");
+
+    posted.length = 0;
+    settingsReads = 0;
+    fetchImpl = reply({ ok: true, result: { summary: "Short." } });
+    await coach.summarize("Some text", { title: "T" });
+    check("other methods still read settings and use that server", posted.length === 1 && posted[0].url === "https://coach.example.test/coach" && settingsReads === 1, posted[0] && posted[0].url);
 
     const outcomes = [];
     const cases = {
@@ -527,7 +550,7 @@ function rejects(fn, code) {
       fetchImpl = impl;
       let value = "resolved";
       try {
-        value = await coach.studyGuide(req);
+        value = await coach.studyGuide(req, { bridge: PIN });
       } catch (e) {
         value = e;
       }
@@ -535,6 +558,14 @@ function rejects(fn, code) {
       check(name, value instanceof Error && ok(value), value instanceof Error ? value.message : "resolved to " + JSON.stringify(value).slice(0, 80));
     }
     check("no failure ever resolves to a guide", outcomes.every((v) => v instanceof Error));
+  });
+
+  await test("initCoach records the probed config", async () => {
+    fetchImpl = async () => ({ json: async () => ({ ok: true, auth: true, who: "student-1", role: "student", methods: ["chat", "studyGuide"] }) });
+    const brain = await globalThis.FA.initCoach();
+    const h = globalThis.FA.bridgeHealth || {};
+    check("a passing probe keeps the url and code it checked", brain === "claude" && h.bridge && h.bridge.url === "https://coach.example.test" && h.bridge.token === "test-code", JSON.stringify(h.bridge));
+    check("the probed config matches the probe's sig", h.sig === globalThis.FA.bridgeSig(h.bridge && h.bridge.url, h.bridge && h.bridge.token));
   });
 
   await test("MockCoach.studyGuide refuses", async () => {
