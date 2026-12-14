@@ -1821,12 +1821,77 @@ async function readOpenDoc(assignment = null) {
   return { doc: null, note: "" };
 }
 
+// One finished assignment's attached files. The portal tab fetches them itself
+// (content.js), so the student's portal cookies never leave the browser.
+async function portalAttachedLinks(assignmentId) {
+  const tabs = await chrome.tabs.query({ url: PORTAL_URL_PATTERNS });
+  for (const tab of tabs) {
+    try {
+      const res = await chrome.tabs.sendMessage(tab.id, { type: "GET_ATTACHED_LINKS", assignmentId });
+      if (Array.isArray(res?.links)) return res.links;
+    } catch {
+      /* this tab has no content script: try the next one */
+    }
+  }
+  throw new Error("no school portal tab answered");
+}
+
+// One reader for the whole panel session, so its file cache and scan queue persist.
+let courseworkReader = null;
+// True when the last question had a file that needs the "Allow reading Google files" click.
+let googleFilesNeeded = false;
+function courseworkReaderFor() {
+  if (!courseworkReader) {
+    courseworkReader = FA.coursework.create({
+      fetchAttachedLinks: portalAttachedLinks,
+      readDoc: (url) => FA.google.readDoc(url),
+      pdfText: (url) => FA.pdfText.fromUrl(url),
+      renderPages: (bytes, pages) => FA.pdfPages.render(bytes, pages),
+      // Looked up at call time: initCoach swaps FA.coach when the coach changes.
+      readPage: (...args) => FA.coach.readPage(...args),
+      storage: chrome.storage.local,
+      hasPermission: () => chrome.permissions.contains({ origins: [...FA.coursework.GOOGLE_FILE_ORIGINS] }),
+      now: () => Date.now(),
+    });
+  }
+  return courseworkReader;
+}
+
 // Both chats build coach context the same way: the class(es) the question is
 // about, finished work included, so "pull up my precalc assignments" works.
-async function chatBrain(messages, focus = null) {
+// When the question matches a class (or an assignment is open), that class's
+// attached files are read too and sent as courseworkFiles / courseworkRead.
+async function chatBrain(messages, focus = null, typingEl = null) {
   // meta only decides the "done here" status, so a storage error must not break chat.
   const meta = await FA.store.getMeta().catch(() => ({}));
-  return FA.chatContextForBrain(snapshot, { assignments, ranked, messages, focus, meta });
+  const brain = FA.chatContextForBrain(snapshot, { assignments, ranked, messages, focus, meta });
+  // Nothing is sent without a coach code, so don't read files for nobody.
+  if (FA.coachBrain !== "claude") return brain;
+
+  // Chat must never break because a file wouldn't read, so every failure ends in a plain note.
+  const dots = typingEl ? typingEl.innerHTML : "";
+  try {
+    const source = assignments.length ? assignments : [...(snapshot?.assignments || []), ...(snapshot?.finished || [])];
+    const courseNames = [...new Set(source.map((a) => a.course).filter(Boolean))];
+    const result = await courseworkReaderFor().forQuestion({
+      assignments: source,
+      matchedCourses: FA.chatMatchedCourses(courseNames, messages),
+      focus,
+      messages,
+      onReading: (line) => {
+        if (typingEl) typingEl.textContent = line;
+      },
+    });
+    googleFilesNeeded = Boolean(result.needsPermission);
+    if (!result.report) return brain; // nothing matched: no files, no keys
+    return { ...brain, courseworkFiles: result.files, courseworkRead: result.report };
+  } catch (e) {
+    console.warn("[Focus Agent] couldn't read class files:", e.message);
+    googleFilesNeeded = false;
+    return { ...brain, courseworkRead: { error: "couldn't read class files this time" } };
+  } finally {
+    if (typingEl) typingEl.innerHTML = dots; // back to the typing dots
+  }
 }
 
 async function sendWork(text) {
@@ -1860,7 +1925,7 @@ async function sendWork(text) {
 
   const context = {
     ranked,
-    brain: await chatBrain(current.thread, current.assignment),
+    brain: await chatBrain(current.thread, current.assignment, $("work-typing")),
     mode: settings.mode || "tutor",
     doc,
     docNote: note,
@@ -3871,7 +3936,7 @@ async function sendChat(text) {
   const googleConnected = await FA.google.isConnected().catch(() => false);
   const context = {
     ranked,
-    brain: await chatBrain(chatHistory),
+    brain: await chatBrain(chatHistory, null, typing),
     mode: settings.mode || "tutor",
     devMode: Boolean(settings.devMode),
     googleConnected,

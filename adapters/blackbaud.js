@@ -159,6 +159,8 @@
   FA.adapters = FA.adapters || {};
   FA.adapters.blackbaud = {
     markComplete,
+    // The panel asks for one finished assignment's attached files on demand (via content.js GET_ATTACHED_LINKS).
+    fetchAttachedLinks,
     /** True when the current page is a Blackbaud portal. */
     name: "blackbaud",
     matches(host) {

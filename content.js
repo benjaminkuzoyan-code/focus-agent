@@ -108,6 +108,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
+  if (message.type === "GET_ATTACHED_LINKS") {
+    // One assignment's attached files. The fetch runs here, in the portal page,
+    // so the student's portal cookies never leave the browser.
+    portalOverrideReady
+      .then(() => {
+        const id = String(message.assignmentId);
+        if (detectAdapter()?.name !== "blackbaud" || !/^\d{1,12}$/.test(id)) {
+          sendResponse({ error: "not a Blackbaud portal tab, or a bad assignment id" });
+          return;
+        }
+        return FA.adapters.blackbaud.fetchAttachedLinks(id).then((links) => sendResponse({ links }));
+      })
+      .catch((err) => sendResponse({ error: err.message }));
+    return true;
+  }
   if (message.type === "GET_SNAPSHOT") {
     buildAndCacheSnapshot(Boolean(message.fresh))
       .then((snapshot) => sendResponse({ snapshot }))

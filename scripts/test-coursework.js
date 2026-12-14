@@ -115,7 +115,8 @@ function addItem(w, { course = PRECALC, title, days, files = [], portalFails = f
     if (f.type === "doc") {
       w.docs.set(id, {
         title: f.title ?? label,
-        text: f.text ?? `Problems for ${label}: solve x squared equals four.`,
+        // Not built from the label: a URL label must not leak into the doc text by accident.
+        text: f.text ?? `Problem set ${idCounter}: solve x squared equals four.`,
         images: f.images || 0,
         imageAlts: f.imageAlts || [],
         error: typeof f.error === "function" ? f.error(id) : f.error,
@@ -126,7 +127,7 @@ function addItem(w, { course = PRECALC, title, days, files = [], portalFails = f
       }
     } else if (f.type === "pdf") {
       w.pdfs.set(id, {
-        text: f.text ?? `PDF problems for ${label}.`,
+        text: f.text ?? `PDF problem set ${idCounter}.`,
         pages: f.pages ?? 2,
         pageChars: f.pageChars ?? [400, 400],
         error: f.error,
