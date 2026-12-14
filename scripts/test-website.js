@@ -436,10 +436,12 @@ async function openStudy(t, id) {
     await sleep(10);
     const boxes = u.$$("#preview .source-row input[type=checkbox]");
     check("with 9 files only 8 start ticked", boxes.length === 9 && boxes.filter((b) => b.checked).length === 8 && !boxes[8].checked);
+    check("no 8-file warning before ticking a 9th", !u.$$("#preview .gate").some((p) => !p.hidden) && u.$("#send-guide").disabled === false);
     u.click(boxes[8]);
     await sleep(10);
     check("ticking a 9th disables Send", u.$("#send-guide").disabled === true);
-    check("ticking a 9th says Pick up to 8 files.", u.text("#preview").includes("Pick up to 8 files."), u.text("#preview"));
+    const warnShown = () => u.$$("#preview .gate").some((p) => !p.hidden && p.textContent === "Pick up to 8 files.");
+    check("ticking a 9th says Pick up to 8 files.", warnShown(), u.text("#preview"));
     for (const b of u.$$("#preview .source-row input[type=checkbox]")) if (b.checked) u.click(b);
     await sleep(10);
     check("none ticked disables Send", u.$("#send-guide").disabled === true && u.$$("#preview .source-row input:checked").length === 0);

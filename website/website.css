@@ -119,7 +119,7 @@ h3 { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
 .status { margin-bottom: 16px; }
 .status p { margin-bottom: 6px; }
 .status .making { font-weight: 700; color: var(--ink); }
-.status .gate { color: var(--amber); }
+.gate { color: var(--amber); }
 .notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .notice.error, .notice.error p { color: var(--red); }
 .saved-list, .source-list { list-style: none; margin-bottom: 12px; }
@@ -145,10 +145,45 @@ h3 { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
 #preview-total { font-weight: 700; margin-bottom: 14px; }
 
 /* ---------- Guide reader ---------- */
+[hidden] { display: none !important; }
 .guide-title { font-size: 32px; }
 .guide-meta { margin-bottom: 16px; }
 .objectives { padding-left: 22px; }
 .objectives li { margin-bottom: 4px; }
+.chip {
+  font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--edge); color: var(--ink);
+  cursor: pointer;
+}
+.chip:hover { background: var(--glass-strong); }
+.concept-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.concept { scroll-margin-top: 16px; }
+.concept h4 { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; margin: 14px 0 8px; }
+.try-first {
+  background: rgba(129, 140, 248, 0.1);
+  border: 1px solid rgba(129, 140, 248, 0.3);
+  border-radius: var(--r-md);
+  padding: 4px 16px 12px;
+  margin-bottom: 12px;
+}
+.try-first h4 { color: var(--accent); }
+.recall { margin-bottom: 10px; }
+.recall-q { font-weight: 600; margin-bottom: 6px; }
+.answer { margin-top: 8px; color: var(--green); }
+.explain { margin-bottom: 10px; }
+.explain p { margin-bottom: 8px; }
+.example {
+  margin: 10px 0;
+  padding: 12px 16px;
+  border-left: 3px solid var(--accent2);
+  background: var(--glass);
+  border-radius: var(--r-sm);
+}
+.sources { list-style: none; }
+.sources li { margin-bottom: 8px; font-size: 14px; }
+.source-file { display: block; font-weight: 700; color: var(--muted); }
+.quote { font-style: italic; }
+.gaps { color: var(--amber); }
 .guide-actions { margin-top: 18px; }
 
 /* ---------- motion (only when the student hasn't asked for less) ---------- */
@@ -173,4 +208,22 @@ h3 { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ---------- print / Save as PDF: just the guide, dark ink on white ---------- */
+@media print {
+  body { background: #fff; color: #111; font-size: 12pt; }
+  .bg-aurora, .site-header, nav, #study-status, #saved-guides, .make, #save-warning, button { display: none !important; }
+  .page { max-width: none; padding: 0; }
+  .card {
+    background: #fff; color: #111; box-shadow: none;
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    border: 1px solid #ccc;
+  }
+  .muted, .source-file, .concept h4, .try-first h4, .gaps, .answer { color: #333; }
+  .try-first, .example { background: #fff; }
+  /* Print the whole explanation and the example; answers stay hidden unless the student opened them. */
+  .has-more .short { display: none !important; }
+  .full[hidden], .example[hidden] { display: block !important; }
+  .concept { break-inside: avoid; page-break-inside: avoid; }
 }

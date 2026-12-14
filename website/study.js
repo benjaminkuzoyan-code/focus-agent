@@ -27,7 +27,7 @@
     pickId: null,
     selected: null, // file keys ticked in the preview (null = default)
     job: null,
-    notice: null, // {kind: "ready", guide, saveWarning, title} | {kind: "error", text, job}
+    notice: null, // {kind: "ready", guide, saveWarning, title} | {kind: "error", text, job} | {kind: "missing", guideId}
     guide: null,
     saveWarning: "",
   };
@@ -76,14 +76,24 @@
           }),
         ])
       );
+    } else if (n && n.kind === "missing") {
+      lines.push(
+        site.el("div", { className: "notice error" }, [
+          line("Couldn't open this guide."),
+          site.button("Delete", "btn chip-btn", () => removeGuide(n.guideId)),
+        ])
+      );
     } else if (n && n.kind === "error") {
       lines.push(
         site.el("div", { className: "notice error" }, [
           line(n.text),
-          site.button("Try again", "btn chip-btn", () => {
-            state.notice = null;
-            send(n.job);
-          }),
+          // Try again resends the same captured job, never different files (R5).
+          n.job
+            ? site.button("Try again", "btn chip-btn", () => {
+                state.notice = null;
+                send(n.job);
+              })
+            : null,
         ])
       );
     }
@@ -156,10 +166,13 @@
           el("div", { className: "saved-title", text: e.title || "Study guide" }),
           el("div", { className: "muted", text: [e.assignmentTitle || e.course, shortDate(e.createdAt)].filter(Boolean).join(" · ") }),
         ]),
-        button("Open", "btn chip-btn open-guide", () => openSaved(e.guideId)),
+        el("div", { className: "row" }, [
+          button("Open", "btn chip-btn open-guide", () => openSaved(e.guideId)),
+          button("Delete", "btn ghost chip-btn delete-guide", () => removeGuide(e.guideId)),
+        ]),
       ]);
       row.dataset.id = e.guideId;
-      row.querySelector(".open-guide").dataset.id = e.guideId;
+      for (const b of row.querySelectorAll("button")) b.dataset.id = e.guideId;
       return row;
     });
     box.replaceChildren(el("h2", { text: "Your guides" }), el("ul", { className: "saved-list" }, rows));
@@ -181,30 +194,49 @@
   function drawPreview() {
     const { el, button } = site;
     const a = currentAssignment();
-    const pv = SG().previewSources(filesOf(a), state.selected);
-    if (!state.selected) state.selected = new Set(pv.rows.filter((r) => r.selected).map((r) => r.id));
+    const files = filesOf(a);
+    const first = SG().previewSources(files, state.selected);
+    if (!state.selected) state.selected = new Set(first.rows.filter((r) => r.selected).map((r) => r.id));
 
-    const rows = pv.rows.map((r) => {
+    const sizeById = new Map();
+    const rows = first.rows.map((r) => {
       const box = el("input", { attrs: { type: "checkbox" } });
       box.checked = r.selected;
       box.dataset.id = r.id;
-      return el("li", { className: "source-row" }, [
-        el("label", {}, [
-          box,
-          el("span", { className: "source-name", text: r.title }),
-          el("span", { className: "source-chars muted", text: r.selected ? `about ${r.sendChars.toLocaleString()} characters` : "Not sent" }),
-        ]),
-      ]);
+      box.addEventListener("change", () => {
+        if (box.checked) state.selected.add(r.id);
+        else state.selected.delete(r.id);
+        refresh();
+      });
+      const size = el("span", { className: "source-chars muted" });
+      sizeById.set(r.id, size);
+      return el("li", { className: "source-row" }, [el("label", {}, [box, el("span", { className: "source-name", text: r.title }), size])]);
     });
 
+    const total = el("p", { id: "preview-total" });
+    const warn = el("p", { className: "gate", text: `Pick up to ${SG().LIMITS.maxSources} files.` });
     const sendBtn = button("Send", "btn primary", () => send(), "send-guide");
-    sendBtn.disabled = pv.selectedCount === 0;
+
+    // Re-plan on every tick and update in place (keeps keyboard focus), so
+    // the sizes and the total always equal what Send will send.
+    function refresh() {
+      const pv = SG().previewSources(files, state.selected);
+      for (const r of pv.rows) {
+        sizeById.get(r.id).textContent = r.selected ? `about ${r.sendChars.toLocaleString()} characters` : "Not sent";
+      }
+      total.textContent = `About ${pv.totalSend.toLocaleString()} characters in all`;
+      const tooMany = pv.selectedCount > SG().LIMITS.maxSources;
+      warn.hidden = !tooMany;
+      sendBtn.disabled = pv.selectedCount === 0 || tooMany;
+    }
+    refresh();
 
     const preview = el("section", { id: "preview", className: "card preview" }, [
       el("h2", { text: "We'll send these files to your coach" }),
       el("p", { className: "muted", text: a.title }),
       el("ul", { className: "source-list" }, rows),
-      el("p", { id: "preview-total", text: `About ${pv.totalSend.toLocaleString()} characters in all` }),
+      total,
+      warn,
       el("div", { className: "row" }, [
         sendBtn,
         button("Back", "btn ghost", () => {
@@ -225,16 +257,34 @@
     }
     parts.push(
       site.renderGuide(state.guide, {
-        onBack: () => {
-          state.mode = "pick";
-          state.guide = null;
-          state.saveWarning = "";
-          draw();
-        },
+        onBack: closeReader,
+        onDelete: (g) => removeGuide(g.guideId),
       })
     );
     drawStatus();
     root.replaceChildren(...parts);
+  }
+
+  function closeReader() {
+    state.mode = "pick";
+    state.guide = null;
+    state.saveWarning = "";
+    draw();
+  }
+
+  /** Delete after a confirm; works from the saved list and from the reader. */
+  async function removeGuide(guideId) {
+    if (!window.confirm("Delete this guide?")) return;
+    try {
+      await site.store.remove(guideId);
+    } catch (err) {
+      state.notice = { kind: "error", text: SG().errorMessage(err), job: null };
+      draw();
+      return;
+    }
+    if (state.notice && state.notice.guideId === guideId) state.notice = null;
+    if (state.mode === "reading" && state.guide && state.guide.guideId === guideId) closeReader();
+    else draw();
   }
 
   function openReader(guide, saveWarning) {
@@ -246,7 +296,13 @@
 
   async function openSaved(guideId) {
     const g = await site.store.get(guideId);
-    if (g) openReader(g, "");
+    if (g) {
+      state.notice = null;
+      openReader(g, "");
+    } else {
+      state.notice = { kind: "missing", guideId };
+      draw();
+    }
   }
 
   /* ------------------------------- making ------------------------------- */

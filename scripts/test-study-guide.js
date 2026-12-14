@@ -386,7 +386,7 @@ function rejects(fn, code) {
   const padded = (assignmentId, createdAt, bytes) => {
     const g = guideFor(assignmentId, createdAt);
     const base = Buffer.byteLength(JSON.stringify(g), "utf8");
-    g.sourceNames.pad = "x".repeat(Math.max(0, bytes - base - 12));
+    g.sourceNames.pad = "x".repeat(Math.max(0, bytes - base - 9)); // ,"pad":"" adds 9 bytes
     return g;
   };
   const indexOf = (storage) => storage.data["fa-guides-index"] || {};
