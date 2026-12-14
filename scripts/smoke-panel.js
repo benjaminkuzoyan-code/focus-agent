@@ -308,11 +308,20 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   // Paper mode: a fresh boundary with zero tab activity and no doc
   store.activeSession.activityCount = 0;
   store.activeSession.paperChecked = false;
-  store.activeSession.checkpointFor = null;
+  // A fresh boundary means no "keep going?" is pending. onTimeUp only decides paper mode when
+  // tick() calls it, and tick() only calls it while timeUpAt is unset (the earlier boundary set it).
+  store.activeSession.timeUpAt = 0;
   store.activeSession.plannedMin = 5;
   await window.eval("restoreClock()");
   await sleep(300);
-  check("paper mode detected when nothing on screen moved", store.activeSession.mode === "paper" && $("work-chunk").textContent.includes("paper"));
+  check("paper mode detected when nothing on screen moved", store.activeSession.mode === "paper" && $("work-chunk").textContent.includes("paper"), `stored ${store.activeSession.mode} · clock "${$("work-chunk").textContent}"`);
+  // Drive the storage.onChanged listener directly, like the worker's writes do: only `mode` changes.
+  await chrome.storage.local.set({ activeSession: { ...store.activeSession, mode: undefined } });
+  await sleep(100);
+  const leftPaper = !$("work-chunk").textContent.includes("paper");
+  await chrome.storage.local.set({ activeSession: { ...store.activeSession, mode: "paper" } });
+  await sleep(100);
+  check("a mode-only session change redraws the clock", leftPaper && $("work-chunk").textContent.includes("paper"), `clock "${$("work-chunk").textContent}"`);
 
   // check a step, add a step, run a chip
   // Re-query: the checkpoint action re-rendered the checklist.
