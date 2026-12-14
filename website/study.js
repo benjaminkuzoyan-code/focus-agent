@@ -253,6 +253,11 @@
     if (!a) return;
     const files = Object.freeze(liveFiles(a));
     state.snapshot = Object.freeze({ assignmentId: String(a.id), files, sig: filesSig(files) });
+    // A fresh preview replaces this assignment's old Try again: the student
+    // is now choosing files again, so an older frozen send must not go out
+    // behind it (round 2, item 1). Other assignments' notices are untouched.
+    const n = state.notice;
+    if (n && n.kind === "error" && n.job && n.job.assignment.id === String(a.id)) state.notice = null;
     state.mode = "preview";
     state.selected = null;
     draw();

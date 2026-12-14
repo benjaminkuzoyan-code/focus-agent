@@ -858,11 +858,50 @@ async function openStudy(t, id) {
     t.pick(A.id);
     await sleep(10);
     check("back on A, its Try again returns", statusButtons(t).includes("Try again"));
+    // The sidebar edits A's file text after the failure. A rebuilt request
+    // would carry the new text; the frozen one must not (round 2, item 1).
+    const first = f.coachCalls()[0].body.payload;
+    const edited = filesA();
+    edited[1].text = "Edited after the failure: this text was never approved.";
+    t.harness.external({ assignmentMeta: { ...t.harness.store.assignmentMeta, [A.id]: { files: edited } } });
+    await sleep(30);
     const retry = [...t.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Try again");
     retry.click();
     await waitFor(() => f.coachCalls().length === 2);
     const p = f.coachCalls()[1] && f.coachCalls()[1].body.payload;
     check("Try again resends A's frozen request", p && p.payload.topic === A.title && p.payload.sourceIds.join(",") === "file-1,file-2", p ? p.payload.topic : "none");
+    const texts = (x) => JSON.stringify(x.learningContext.sources.map((s) => [s.sourceId, s.start, s.end, s.text]));
+    check("Try again resends the exact excerpt texts, not the edited file", p && texts(p) === texts(first) && !JSON.stringify(p).includes("never approved"), p ? texts(p).slice(0, 200) : "none");
+    t.close();
+  });
+
+  await test("round 2, item 1: a fresh preview retires the old Try again", async () => {
+    let fail = true;
+    const f = makeFetch({ coach: (b) => (fail ? { error: "The coach is busy. Try again." } : envelope(b.payload, resultFor(b.payload))) });
+    const t = await boot({ fetch: f });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    await waitFor(() => t.text("#study-status").includes("The coach is busy."));
+    check("A's 2-file send failed and offers Try again", f.coachCalls().length === 1 && f.coachCalls()[0].body.payload.learningContext.sources.length === 2 && statusButtons(t).includes("Try again"));
+    fail = false;
+    // A fresh preview for A, file 2 unticked: the preview says it won't be sent.
+    t.click("#make-guide");
+    await sleep(10);
+    t.click(t.$$("#preview .source-row input[type=checkbox]")[1]);
+    await sleep(10);
+    check("the fresh preview says file 2 is Not sent", /Not sent/.test(t.$$("#preview .source-row")[1].textContent));
+    const old = [...t.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    check("the old Try again is gone once the fresh preview opens", !old, statusButtons(t).join(","));
+    if (old) old.click(); // what Codex did: if it is still there, it sends both files
+    await sleep(40);
+    const leaked = f.coachCalls().slice(1).some((c) => c.body.payload.learningContext.sources.length === 2);
+    check("no request carries the file the preview says won't be sent", !leaked, String(f.coachCalls().length));
+    // Back out of the preview: the retired retry doesn't come back.
+    if (t.$("#preview-back")) t.click("#preview-back");
+    await sleep(10);
+    check("after Back, A's old Try again stays retired", !statusButtons(t).includes("Try again"), statusButtons(t).join(","));
     t.close();
   });
 
