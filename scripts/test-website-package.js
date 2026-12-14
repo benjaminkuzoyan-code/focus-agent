@@ -1,7 +1,8 @@
 /**
  * scripts/test-website-package.js - The website's two ways in: the sidebar's
- * one "Open website" button (markup, openWebsite() in a vm with a fake
- * chrome, the wiring line) and the friends ZIP (package-store.sh copies and
+ * one "Open website" button (first in the ⚙ screen, header and panel.css
+ * unchanged from the base commit; openWebsite() in a vm with a fake
+ * chrome; the wiring line) and the friends ZIP (package-store.sh copies and
  * checks website/, and a real build into a temp dir contains it).
  * Never touches dist/: the build writes to FA_DIST_DIR.
  * Run: node scripts/test-website-package.js
@@ -15,6 +16,9 @@ const { JSDOM } = require("jsdom");
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+// The commit this website work branched from; the sidebar header and CSS must match it.
+const BASE = "8c4ab61";
+const git = (args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
 
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -37,28 +41,47 @@ function fn(source, start) {
 
 (async () => {
   await test("sidebar button markup", () => {
-    const doc = new JSDOM(read("sidepanel/panel.html")).window.document;
+    const html = read("sidepanel/panel.html");
+    const doc = new JSDOM(html).window.document;
     const all = doc.querySelectorAll("#website-btn");
     const btn = all[0];
     check("exactly one #website-btn", all.length === 1, String(all.length));
-    check("it sits in header .header-right", btn && btn.parentElement && btn.parentElement.matches("header .header-right"));
-    check("it is a chip chip-btn button", btn && btn.tagName === "BUTTON" && btn.className === "chip chip-btn");
-    check("title and aria-label say Open website", btn && btn.getAttribute("title") === "Open website" && btn.getAttribute("aria-label") === "Open website");
-    const more = doc.querySelector("#more-btn");
-    check("it comes right before the settings button", btn && more && btn.nextElementSibling === more);
+    // Round 2, item 9: the header chip clipped ⚙ at narrow widths, so the
+    // header goes back to exactly its base markup and the button moves to ⚙.
+    const base = git(["show", `${BASE}:sidepanel/panel.html`]);
+    const header = (src) => {
+      const m = src.match(/<header[\s\S]*?<\/header>/);
+      return m ? m[0] : null;
+    };
+    check(`header markup is byte-identical to ${BASE}`, base.status === 0 && header(html) !== null && header(html) === header(base.stdout), base.status === 0 ? "header differs" : base.stderr);
+    check("the header has no website button", !doc.querySelector("header #website-btn"));
+    const more = doc.querySelector("#view-more");
+    check("it is the first thing inside #view-more", btn && more && more.firstElementChild === btn);
+    check("it comes right before the Coach fold", btn && btn.nextElementSibling && btn.nextElementSibling.matches("details.fold"));
+    check("it is a full-width button using existing classes (ghost wide)", btn && btn.tagName === "BUTTON" && btn.className === "ghost wide");
+    check("its label is Open website", btn && btn.textContent.trim() === "Open website");
+    const css = git(["diff", "--quiet", BASE, "--", "sidepanel/panel.css"]);
+    check(`panel.css has zero diff vs ${BASE}`, css.status === 0, css.status === 1 ? "panel.css changed" : css.stderr);
   });
 
   await test("openWebsite()", async () => {
     // The in-flight flag sits right above the function (review 8).
     const src = fn(read("sidepanel/panel.js"), "let websiteOpening = false;");
     const page = "chrome-extension://abc/website/index.html";
-    function run(tabs, { twice = false } = {}) {
+    /** One sidebar: one VM, so the in-flight flag carries over between clicks. */
+    function sidebar(tabsFor) {
       const calls = { create: [], update: [], focus: [], query: [] };
       const chrome = {
         runtime: { getURL: (p) => "chrome-extension://abc/" + p },
         tabs: {
           // A slow query, like a busy browser, so a second click lands mid-flight.
-          query: async (q) => { calls.query.push(q); await new Promise((r) => setTimeout(r, 20)); return tabs; },
+          query: async (q) => {
+            calls.query.push(q);
+            await new Promise((r) => setTimeout(r, 20));
+            const tabs = tabsFor(calls.query.length);
+            if (tabs instanceof Error) throw tabs;
+            return tabs;
+          },
           create: async (o) => { calls.create.push(o); return { id: 9, ...o }; },
           update: async (id, o) => { calls.update.push([id, o]); return { id }; },
         },
@@ -66,8 +89,12 @@ function fn(source, start) {
       };
       const ctx = vm.createContext({ chrome, setTimeout });
       vm.runInContext(src + "\nthis.openWebsite = openWebsite;", ctx);
-      if (twice) return Promise.all([ctx.openWebsite(), ctx.openWebsite(), ctx.openWebsite()]).then(() => calls);
-      return ctx.openWebsite().then(() => calls);
+      return { calls, click: () => ctx.openWebsite() };
+    }
+    function run(tabs, { twice = false } = {}) {
+      const sb = sidebar(() => tabs);
+      if (twice) return Promise.all([sb.click(), sb.click(), sb.click()]).then(() => sb.calls);
+      return sb.click().then(() => sb.calls);
     }
     const fresh = await run([{ id: 1, windowId: 3, url: "https://portal.example.test/" }]);
     check("no open website tab: creates one", fresh.create.length === 1 && fresh.create[0].url === page && fresh.update.length === 0, JSON.stringify(fresh));
@@ -81,8 +108,21 @@ function fn(source, start) {
     check("the bare website URL is matched", bare.update.length === 1 && bare.update[0][0] === 11 && bare.create.length === 0);
     const rapid = await run([{ id: 1, windowId: 3, url: "https://portal.example.test/" }], { twice: true });
     check("rapid repeat clicks open one tab", rapid.create.length === 1 && rapid.query.length === 1, JSON.stringify(rapid));
-    const after = await run([]);
-    check("the button works again after the first open finishes", after.create.length === 1);
+
+    // Round 2, item 8: consecutive clicks in the SAME sidebar (same VM), the
+    // first one failing, must not leave the guard stuck.
+    const sb = sidebar((n) => (n === 1 ? new Error("tabs.query failed") : []));
+    let firstFailed = false;
+    try {
+      await sb.click();
+    } catch {
+      firstFailed = true;
+    }
+    check("the first click's tabs.query rejects", firstFailed && sb.calls.query.length === 1 && sb.calls.create.length === 0);
+    await sb.click();
+    check("the second click in the same sidebar still opens the website", sb.calls.query.length === 2 && sb.calls.create.length === 1 && sb.calls.create[0].url === page, JSON.stringify(sb.calls));
+    await sb.click();
+    check("a third click in the same sidebar opens again (guard reset after success)", sb.calls.query.length === 3 && sb.calls.create.length === 2, JSON.stringify(sb.calls));
   });
 
   await test("wiring", () => {
