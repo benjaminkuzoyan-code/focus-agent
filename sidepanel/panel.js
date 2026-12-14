@@ -1927,6 +1927,12 @@ function offerGoogleFiles(wrap) {
 async function routeTypedStudyRequest(msg) {
   const intent = FA.studyIntent?.detect(msg);
   if (!intent) return false;
+  if (intent.kind === "quiz") {
+    // Same as the quiz chip turning quiz mode on; sendWork then sends the student's own words.
+    // Never turns it off here: ending a quiz stays the chip's job.
+    current.quiz = true;
+    return false;
+  }
   if (intent.kind !== "test") return false;
   // The server's practice test refuses to build without file text, so never route there without it.
   let files;

@@ -10,6 +10,7 @@
  *
  * "test ..." cases cover the practice-test request: the detector, the sendWork routing
  * (panel.js functions sliced out and run in a node vm with recording stubs) and the wiring.
+ * "quiz ..." cases cover typed "quiz me" / "drill me", which turns quiz mode on.
  */
 const fs = require("fs");
 const path = require("path");
@@ -201,6 +202,52 @@ defineCase("test route missing module fails closed", async () => {
   const r = await runSend({ typed: TRACE, files: [{ title: "Unit 4", text: FILE_TEXT }], withModule: false });
   check("chat called", r.calls.chat.length === 1);
   check("no practice-test function called", r.calls.build.length === 0 && r.calls.show.length === 0);
+});
+
+/* ------------------------- quiz intent + route ---------------------- */
+
+defineCase("quiz intent positives", () => {
+  const positives = ["quiz me on gases", "drill me on precalc assignment 33", "can you quiz me", "hey coach, quiz me on unit 4"];
+  for (const text of positives) {
+    const got = studyIntent?.detect?.(text);
+    check(`detect ${show(text)} -> quiz`, got?.kind === "quiz", `got ${show(got)}`);
+  }
+});
+
+defineCase("quiz intent negatives and precedence", () => {
+  for (const text of ["what did you quiz me on?", "don't quiz me yet", "stop quizzing me", "test me on gases"]) {
+    const got = studyIntent?.detect?.(text);
+    check(`detect ${show(text)} -> null`, studyIntent?.detect && got === null, `got ${show(got)}`);
+  }
+  const both = studyIntent?.detect?.("make me a practice test and quiz me");
+  check("practice-test intent wins over quiz", both?.kind === "test", `got ${show(both)}`);
+});
+
+defineCase("quiz route typed quiz me turns quiz mode on", async () => {
+  const r = await runSend({ typed: "quiz me on gases", files: [{ title: "Unit 4", text: FILE_TEXT }], quiz: false });
+  check("current.quiz becomes true", r.current.quiz === true);
+  check("chat called once with context.quiz true", r.calls.chat.length === 1 && r.calls.chat[0].quiz === true);
+  const user = r.current.thread.filter((m) => m.role === "user");
+  check("thread user message is exactly the typed text", user.length === 1 && user[0].text === "quiz me on gases", show(user));
+  check("no practice-test function called", r.calls.build.length === 0 && r.calls.show.length === 0);
+});
+
+defineCase("quiz route typed quiz me never toggles it off", async () => {
+  const r = await runSend({ typed: "quiz me on gases", files: [], quiz: true });
+  check("current.quiz stays true", r.current.quiz === true);
+  check("chat called once with context.quiz true", r.calls.chat.length === 1 && r.calls.chat[0].quiz === true);
+});
+
+defineCase("quiz route needs no file text", async () => {
+  const r = await runSend({ typed: "quiz me on gases", files: [], quiz: false });
+  check("quiz mode on without files", r.current.quiz === true);
+  check("chat called once", r.calls.chat.length === 1);
+});
+
+defineCase("quiz route chip-sent text is not consulted", async () => {
+  const r = await runSend({ typed: "", sendArg: "Quiz me on what's in my files. One question at a time.", files: [{ title: "Unit 4", text: FILE_TEXT }], quiz: false });
+  check("current.quiz left as the chip set it", r.current.quiz === false);
+  check("chat called once", r.calls.chat.length === 1);
 });
 
 /* ------------------------------ wiring ----------------------------- */
