@@ -223,6 +223,126 @@ const flagsOf = (rows, i) => Object.values(rows[i].flags).filter(Boolean).length
     check("3: wire has no 'overdue' risk", !JSON.stringify(risks).includes("overdue"));
   });
 
+  /* ---- Task 2: statuses, payload and wording follow Blackbaud's flags only. ---- */
+
+  const FLAG_WORDS = /\b(missing|overdue|late)\b/i;
+  const NEUTRAL_WORDS = (text) => !FLAG_WORDS.test(text);
+  const lastPick = () => [...bridgeBodies].reverse().find((b) => b.method === "pick");
+
+  /* Case 4: chat statuses. */
+  await runCase("case 4", () => {
+    const pd2 = item({ title: "Reading response 51", days: -2 });
+    const pd10 = item({ title: "Reading response 52", days: -10 });
+    const miss = item({ title: "Reading response 53", days: -3, missing: true });
+    const graded = item({ title: "Reading response 54", days: -4, finished: true, status: 4 });
+    const completed = item({ title: "Reading response 55", days: -4, finished: true, status: 1 });
+    const doneHere = item({ title: "Reading response 56", days: -4 });
+    const tomorrow = item({ title: "Reading response 57", days: 1 });
+    const noDate = { ...item({ title: "Reading response 58", days: 1 }), dueDate: "" };
+    const badDate = { ...item({ title: "Reading response 59", days: 1 }), dueDate: "not a date" };
+    const all = [pd2, pd10, miss, graded, completed, doneHere, tomorrow, noDate, badDate];
+    const ctx = FA.chatContextForBrain(makeSnapshot(all), { assignments: all, meta: { [doneHere.id]: { done: true } } });
+    const statusOf = (a) => ctx.assignmentIndex.find((r) => r.id === a.id)?.status;
+    check("4: 2 days past due, unflagged -> past_due_unconfirmed", statusOf(pd2) === "past_due_unconfirmed", statusOf(pd2));
+    check("4: 10 days past due, unflagged -> past_due_unconfirmed", statusOf(pd10) === "past_due_unconfirmed", statusOf(pd10));
+    check("4: missing stays missing", statusOf(miss) === "missing", statusOf(miss));
+    check("4: graded stays graded", statusOf(graded) === "graded", statusOf(graded));
+    check("4: completed stays completed", statusOf(completed) === "completed", statusOf(completed));
+    check("4: done here stays done_here", statusOf(doneHere) === "done_here", statusOf(doneHere));
+    check("4: due tomorrow -> pending", statusOf(tomorrow) === "pending", statusOf(tomorrow));
+    check("4: no due date -> pending", statusOf(noDate) === "pending", statusOf(noDate));
+    check("4: unparsable due date -> pending", statusOf(badDate) === "pending", statusOf(badDate));
+  });
+
+  /* Case 5: the pick payload carries no `overdue` key. */
+  await runCase("case 5", async () => {
+    const a = item({ title: "Reading response 61", days: -2 });
+    const b = item({ title: "Reading response 62", days: 1 });
+    const m = item({ title: "Reading response 63", days: -3, missing: true });
+    const ranked = FA.rankAssignments([a, b, m], {}, []);
+    bridgeBodies.length = 0;
+    bridgeResult = () => ({ id: ranked[0].id, reason: "Start here" });
+    await new FA.ClaudeCoach().pick(ranked);
+    const sent = lastPick()?.payload?.assignments || [];
+    check("5: pick payload has all 3 assignments", sent.length === 3, String(sent.length));
+    check("5: no assignment has an overdue key", sent.every((x) => !("overdue" in x)), JSON.stringify(sent.map((x) => Object.keys(x))));
+    check("5: the missing item keeps missing: true", sent.find((x) => x.id === m.id)?.missing === true);
+    check("5: the unflagged item has no missing key", sent.find((x) => x.id === a.id)?.missing === undefined);
+  });
+
+  /* Case 6: rule reasons (MockCoach.pick). */
+  await runCase("case 6", () => {
+    const mock = new FA.MockCoach();
+    const top = (over) => FA.rankAssignments([item({ title: "Reading response 71", days: 1, ...over })], {}, [])[0];
+    const missingReason = mock.pick([top({ days: -3, missing: true })]).reason;
+    check("6: missing top item -> mentions Blackbaud and missing", /blackbaud/i.test(missingReason) && /missing/i.test(missingReason), missingReason);
+    const pastReason = mock.pick([top({ days: -2 })]).reason;
+    check("6: unflagged past due starts 'Was due'", pastReason.startsWith("Was due"), pastReason);
+    check("6: unflagged past due says to tick the check mark", pastReason.includes("✓"), pastReason);
+    check("6: unflagged past due avoids missing/overdue/late", NEUTRAL_WORDS(pastReason), pastReason);
+    check("6: due-soon reason unchanged", mock.pick([top({ days: 0.4 })]).reason === `Due in ${Math.round(0.4 * 24)}h.`, mock.pick([top({ days: 0.4 })]).reason);
+    check("6: test reason unchanged", mock.pick([top({ days: 5, type: "test" })]).reason === "Test coming up. Studying early beats the night before.");
+    check("6: default reason unchanged", mock.pick([top({ days: 5 })]).reason === "Most urgent on your list.");
+  });
+
+  /* Case 7: panic plan notes (MockCoach.panicPlan). */
+  await runCase("case 7", () => {
+    const pd = item({ title: "Reading response 81", days: -2 });
+    const miss = item({ title: "Reading response 82", days: -3, missing: true });
+    const soon = item({ title: "Reading response 83", days: 0.5 });
+    const ranked = FA.rankAssignments([pd, miss, soon], {}, []);
+    const plan = new FA.MockCoach().panicPlan(ranked, 240);
+    const noteOf = (a) => plan.blocks.find((b) => b.assignmentId === a.id)?.note;
+    check("7: all 3 items got a block", [pd, miss, soon].every((a) => noteOf(a) !== undefined), JSON.stringify(plan.blocks.map((b) => b.note)));
+    check("7: unflagged past-due note is neutral", noteOf(pd) && NEUTRAL_WORDS(noteOf(pd)) && /was due/i.test(noteOf(pd)), noteOf(pd));
+    check("7: missing note says Blackbaud marked it missing", /blackbaud marked it missing/i.test(noteOf(miss) || ""), noteOf(miss));
+    check("7: due-soon note unchanged", /^worth /.test(noteOf(soon) || ""), noteOf(soon));
+    check("7: notes stay under 80 chars", plan.blocks.every((b) => !b.note || b.note.length < 80));
+  });
+
+  /* Case 8: brain text that claims a flag Blackbaud never set is replaced. */
+  await runCase("case 8", async () => {
+    const pd = item({ title: "Reading response 91", days: -2 });
+    const miss = item({ title: "Reading response 92", days: -3, missing: true });
+    const claude = new FA.ClaudeCoach();
+
+    bridgeResult = () => ({ id: pd.id, reason: "This is overdue, do it now" });
+    let r = await claude.pick(FA.rankAssignments([pd], {}, []));
+    check("8: 'overdue' on unflagged work -> the rule reason", r.reason.startsWith("Was due") && NEUTRAL_WORDS(r.reason), r.reason);
+
+    bridgeResult = () => ({ id: miss.id, reason: "This is missing, get it in" });
+    r = await claude.pick(FA.rankAssignments([miss], {}, []));
+    check("8: 'missing' on a missing item is kept as-is", r.reason === "This is missing, get it in", r.reason);
+
+    const pd2 = item({ title: "Reading response 93", days: -2 });
+    bridgeResult = () => ({ id: pd2.id, reason: "Short one, knock it out first" });
+    r = await claude.pick(FA.rankAssignments([pd2], {}, []));
+    check("8: neutral brain text on unflagged work is kept", r.reason === "Short one, knock it out first", r.reason);
+
+    const ranked = FA.rankAssignments([pd, miss], {}, []);
+    bridgeResult = () => ({
+      order: [
+        { id: pd.id, minutes: 30, note: "This is overdue, hurry" },
+        { id: miss.id, minutes: 30, note: "missing, do first" },
+      ],
+      sacrifices: [],
+      pep: "go",
+    });
+    const plan = await claude.panicPlan(ranked, 120);
+    const noteOf = (a) => plan.blocks.find((b) => b.assignmentId === a.id)?.note;
+    check("8: panic note 'overdue' on unflagged work -> the rule note", /^was due/i.test(noteOf(pd) || "") && NEUTRAL_WORDS(noteOf(pd)), noteOf(pd));
+    check("8: panic note 'missing' on a missing item is kept", noteOf(miss) === "missing, do first", noteOf(miss));
+  });
+
+  /* Case 9: ranking is unchanged. Past-due work still ranks first (Ben, Dec 1). */
+  await runCase("case 9", () => {
+    const pd = item({ title: "Reading response 101", days: -2 });
+    const tomorrow = item({ title: "Reading response 102", days: 1 });
+    const ranked = FA.rankAssignments([tomorrow, pd], {}, []);
+    check("9: 2 days past due still ranks above due tomorrow", ranked[0]?.id === pd.id, ranked.map((a) => a.title).join(" > "));
+    check("9: lib/priority.js still marks it behind", FA.isBehind(ranked[0]) === true);
+  });
+
   console.log(results.join("\n"));
   console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
   process.exit(failed ? 1 : 0);
