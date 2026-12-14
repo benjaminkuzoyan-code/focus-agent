@@ -479,6 +479,11 @@ function rejects(fn, code) {
     return g;
   };
   const indexOf = (storage) => storage.data["fa-guides-index"] || {};
+  /** What every fa-guide:* record on disk takes, indexed or not (the budget is about real bytes). */
+  const storedBytes = (storage) =>
+    Object.keys(storage.data)
+      .filter((k) => k.startsWith("fa-guide:"))
+      .reduce((n, k) => n + Buffer.byteLength(JSON.stringify(storage.data[k]), "utf8"), 0);
 
   await test("retention: 3 per assignment", async () => {
     const storage = fakeStorage();
@@ -492,7 +497,10 @@ function rejects(fn, code) {
     check("4th guide for an assignment evicts its oldest", aIds.join(",") === "guide-A-20,guide-A-30,guide-A-40", aIds.join(","));
     check("evicted guide key removed", !("fa-guide:guide-A-10" in storage.data) && out.evicted.join(",") === "guide-A-10");
     check("other assignments survive", idx[b.guideId] && `fa-guide:${b.guideId}` in storage.data);
-    check("guide + index set comes before the remove", JSON.stringify(storage.log.slice(-2).map((x) => x[0])) === '["set","remove"]');
+    // Round 2, item 3: room is made first (index without the evicted guide,
+    // then its key removed), and only then is the new guide written, so the
+    // stored bytes never go over the budget even for a moment.
+    check("evicted guide is unindexed and removed before the new guide is written", JSON.stringify(storage.log.slice(-3).map((x) => x[0])) === '["set","remove","set"]' && storage.log[storage.log.length - 3][1].join(",") === "fa-guides-index", JSON.stringify(storage.log.slice(-3)));
   });
 
   await test("retention: 2,000,000-byte budget", async () => {
@@ -590,19 +598,30 @@ function rejects(fn, code) {
 
   const guideKeysIn = (storage) => Object.keys(storage.data).filter((k) => k.startsWith("fa-guide:")).sort();
 
-  await test("review 5: failed eviction remove is swept later", async () => {
+  await test("review 5 + round 2: a failed eviction remove refuses the save and keeps the old guide", async () => {
     const flag = { fail: false };
     const storage = fakeStorage({ failRemove: () => flag.fail });
     const locks = fakeLocks();
     const store = SG().createStore({ storage, locks, now: () => 5 });
     for (const t of [10, 20, 30]) await store.save(guideFor("A", t));
     flag.fail = true;
-    await store.save(guideFor("A", 40));
-    check("a failed eviction leaves an unindexed key behind", "fa-guide:guide-A-10" in storage.data && !indexOf(storage)["guide-A-10"]);
+    let code = "";
+    try {
+      await store.save(guideFor("A", 40));
+    } catch (e) {
+      code = e.code;
+    }
+    check("a failed eviction remove refuses the save with no-room", code === "no-room", code);
+    check("the old guide is still saved and listed", "fa-guide:guide-A-10" in storage.data && !!indexOf(storage)["guide-A-10"]);
+    check("the refused guide is not written", !("fa-guide:guide-A-40" in storage.data) && !indexOf(storage)["guide-A-40"]);
     flag.fail = false;
+    await store.save(guideFor("A", 40));
+    check("once removes work again, the save evicts as usual", !("fa-guide:guide-A-10" in storage.data) && guideKeysIn(storage).join(",") === "fa-guide:guide-A-20,fa-guide:guide-A-30,fa-guide:guide-A-40", guideKeysIn(storage).join(","));
+    // An orphan left by a failed Delete is still swept by the next sweep.
+    storage.data["fa-guide:orphan-1"] = guideFor("Z", 1);
     const before = locks.names.length;
     const out = await store.sweep();
-    check("sweep removes the orphan", !("fa-guide:guide-A-10" in storage.data) && out.removed.join(",") === "fa-guide:guide-A-10", JSON.stringify(out));
+    check("sweep removes the orphan", !("fa-guide:orphan-1" in storage.data) && out.removed.join(",") === "fa-guide:orphan-1", JSON.stringify(out));
     check("sweep keeps every indexed guide", guideKeysIn(storage).join(",") === "fa-guide:guide-A-20,fa-guide:guide-A-30,fa-guide:guide-A-40");
     check("sweep runs inside the fa-guides lock", locks.names.length === before + 1 && locks.names[before] === "fa-guides");
   });
@@ -636,7 +655,8 @@ function rejects(fn, code) {
   });
 
   await test("review 5: orphans count toward the byte budget", async () => {
-    const storage = fakeStorage({ failRemove: () => true });
+    // Only the orphan can't be removed; evicting real guides still works.
+    const storage = fakeStorage({ failRemove: (list) => list.includes("fa-guide:orphan-big") });
     const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
     storage.data["fa-guide:orphan-big"] = padded("Z", 0, 800000);
     const g1 = padded("A", 1, 800000);
@@ -644,6 +664,105 @@ function rejects(fn, code) {
     await store.save(g1);
     const out = await store.save(g2);
     check("an unremovable 800 KB orphan makes room by evicting the oldest guide", out.evicted.join(",") === g1.guideId && !indexOf(storage)[g1.guideId] && indexOf(storage)[g2.guideId], JSON.stringify(out));
+    check("stored guide bytes stay within the budget", storedBytes(storage) <= 2000000, String(storedBytes(storage)));
+  });
+
+  /* ------------- round 2, items 3 + 4: budget and damaged index ------------- */
+
+  const saveCode = async (store, g) => {
+    try {
+      await store.save(g);
+      return "saved";
+    } catch (e) {
+      return e.code || e.message;
+    }
+  };
+
+  await test("round 2, item 3: remove() always rejecting never beats the budget", async () => {
+    const storage = fakeStorage({ failRemove: () => true });
+    const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
+    storage.data["fa-guide:orphan-big"] = padded("Z", 0, 800000);
+    const codes = [];
+    const sizes = [];
+    for (let i = 1; i <= 5; i++) {
+      codes.push(await saveCode(store, padded(String.fromCharCode(64 + i), i, 800000)));
+      sizes.push(storedBytes(storage));
+    }
+    check("the first guide fits and saves", codes[0] === "saved", codes.join(","));
+    check("later saves that need room are refused with no-room", codes.slice(1).every((c) => c === "no-room"), codes.join(","));
+    check("stored guide bytes stay within 2,000,000 after every save", sizes.every((n) => n <= 2000000), sizes.join(","));
+    check("the saved guide is never evicted for a guide that can't fit", !!indexOf(storage)["guide-A-1"] && "fa-guide:guide-A-1" in storage.data);
+    check("the refused saves say so in plain words", SG().errorMessage({ code: "no-room", message: "x" }) === "Couldn't make room to save it. Try again later.");
+
+    // An orphan so big that the new guide can't fit even with every other
+    // guide gone: refuse up front and never touch the indexed guides.
+    const s2 = fakeStorage({ failRemove: () => true });
+    const st2 = SG().createStore({ storage: s2, locks: fakeLocks(), now: () => 5 });
+    await st2.save(padded("A", 1, 300000));
+    s2.data["fa-guide:orphan-huge"] = padded("Z", 0, 1500000);
+    const logLen = s2.log.length;
+    const code = await saveCode(st2, padded("B", 2, 800000));
+    check("an unremovable orphan that leaves no room refuses the save", code === "no-room", code);
+    check("no indexed guide is evicted or removed for it", !!indexOf(s2)["guide-A-1"] && s2.log.slice(logLen).every((x) => x[0] !== "remove" || x[1].every((k) => k === "fa-guide:orphan-huge")), JSON.stringify(s2.log.slice(logLen)));
+    check("the index is not rewritten", s2.log.slice(logLen).every((x) => x[0] !== "set"));
+  });
+
+  await test("round 2, item 3: key enumeration failing fails closed", async () => {
+    const storage = fakeStorage({ withGetKeys: true });
+    const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
+    await store.save(guideFor("A", 1));
+    storage.getKeys = async () => {
+      throw new Error("keys unavailable");
+    };
+    storage.data["fa-guide:orphan-1"] = guideFor("Z", 1);
+    const logLen = storage.log.length;
+    const code = await saveCode(store, guideFor("B", 2));
+    check("save rejects with keys-failed", code === "keys-failed", code);
+    check("nothing is written or removed", storage.log.length === logLen, JSON.stringify(storage.log.slice(logLen)));
+    check("the message says to try again", SG().errorMessage({ code: "keys-failed", message: "x" }) === "Couldn't check your saved guides. Try again.");
+    let swept = "";
+    try {
+      await store.sweep();
+    } catch (e) {
+      swept = e.code;
+    }
+    check("a sweep that can't list keys removes nothing", swept === "keys-failed" && "fa-guide:orphan-1" in storage.data);
+  });
+
+  await test("round 2, item 4: a damaged index is rebuilt, never swept", async () => {
+    const good = guideFor("A", 1);
+    const seedDamaged = (indexValue) => {
+      const storage = fakeStorage();
+      storage.data["fa-guides-index"] = indexValue;
+      storage.data[`fa-guide:${good.guideId}`] = clone(good);
+      storage.data["fa-guide:bad"] = { guideId: "bad", result: {}, sources: [] };
+      return storage;
+    };
+
+    const s1 = seedDamaged([{ assignmentId: "A" }]);
+    const st1 = SG().createStore({ storage: s1, locks: fakeLocks(), now: () => 5 });
+    check("list() of an array index shows nothing (no '0' rows)", (await st1.list()).length === 0);
+    await st1.sweep();
+    check("an array index with one valid record keeps the record", `fa-guide:${good.guideId}` in s1.data);
+    const idx1 = indexOf(s1);
+    check("the rebuilt index lists it", !Array.isArray(idx1) && Object.keys(idx1).join(",") === good.guideId && idx1[good.guideId].assignmentId === "A" && idx1[good.guideId].title === "Cell energy" && idx1[good.guideId].createdAt === 1, JSON.stringify(idx1));
+    check("the rebuilt entry counts the record's real bytes", idx1[good.guideId] && idx1[good.guideId].bytes === Buffer.byteLength(JSON.stringify(good), "utf8"));
+    check("an invalid record is left alone during the rebuild", "fa-guide:bad" in s1.data);
+    check("list() shows the rebuilt guide", (await st1.list()).map((e) => e.guideId).join(",") === good.guideId);
+    await st1.sweep();
+    check("after the rebuild, normal sweeps run (the unindexed invalid record goes)", !("fa-guide:bad" in s1.data) && `fa-guide:${good.guideId}` in s1.data);
+
+    const s2 = seedDamaged({ [good.guideId]: { assignmentId: 5, bytes: "x" } });
+    const st2 = SG().createStore({ storage: s2, locks: fakeLocks(), now: () => 5 });
+    const g2 = guideFor("B", 2);
+    await st2.save(g2);
+    check("an index with wrong field types never deletes a valid record on save", `fa-guide:${good.guideId}` in s2.data && `fa-guide:${g2.guideId}` in s2.data);
+    check("save rebuilds, then adds the new guide", Object.keys(indexOf(s2)).sort().join(",") === [good.guideId, g2.guideId].sort().join(","), JSON.stringify(indexOf(s2)));
+
+    const s3 = seedDamaged("not an index");
+    const st3 = SG().createStore({ storage: s3, locks: fakeLocks(), now: () => 5 });
+    await st3.remove("guide-nothing");
+    check("Delete with a damaged index rebuilds and keeps the valid record", `fa-guide:${good.guideId}` in s3.data && !!indexOf(s3)[good.guideId]);
   });
 
   await test("review 5: sweep is bounded and prefers getKeys", async () => {

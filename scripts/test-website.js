@@ -115,13 +115,14 @@ const envelope = (req, result) => ({ ok: true, result: { requestId: req.requestI
 
 /* ----------------------------- harness ----------------------------- */
 
-function makeChrome(seed, { failSet } = {}) {
+function makeChrome(seed, { failSet, failKeys } = {}) {
   const store = clone(seed) || {};
   const listeners = [];
   const writes = [];
   const emit = (changes) => setTimeout(() => listeners.forEach((fn) => fn(changes, "local")), 0);
   const local = {
     async get(keys) {
+      if (keys == null && failKeys) throw new Error("couldn't list keys");
       if (keys == null) return clone(store);
       if (typeof keys === "string") return keys in store ? { [keys]: clone(store[keys]) } : {};
       if (Array.isArray(keys)) return Object.fromEntries(keys.filter((k) => k in store).map((k) => [k, clone(store[k])]));
@@ -222,12 +223,12 @@ function fakeLocks() {
   };
 }
 
-async function boot({ seed = baseSeed(), fetch = makeFetch(), failSet, confirmValue = true, hash = "", digestGate } = {}) {
+async function boot({ seed = baseSeed(), fetch = makeFetch(), failSet, failKeys, confirmValue = true, hash = "", digestGate } = {}) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => errors.push("jsdomError: " + (e.detail?.stack || e.message)));
   vc.on("error", (...a) => errors.push("console.error: " + a.join(" ")));
-  const harness = makeChrome(seed, { failSet });
+  const harness = makeChrome(seed, { failSet, failKeys });
   const locks = fakeLocks();
   const spy = { prints: 0, scrolls: [], confirms: [], confirmValue };
   const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
@@ -994,6 +995,20 @@ async function openStudy(t, id) {
     check("Delete removes the damaged guide", !("fa-guide:broken" in t.harness.store) && !(t.harness.store["fa-guides-index"] || {}).broken);
     await sleep(30);
     check("the damaged notice goes away after Delete", !/This guide is damaged/.test(t.text("#study-status")), t.text("#study-status"));
+    t.close();
+  });
+
+  await test("round 2, item 3: saved guides can't be checked, so the guide stays on screen unsaved", async () => {
+    const f = makeFetch();
+    const t = await boot({ fetch: f, failKeys: true });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    const guide = await waitFor(() => t.$("#guide"));
+    check("the guide is shown", !!guide);
+    check("it says it couldn't save, and why", t.text("#save-warning") === "Made your guide but couldn't save it. Couldn't check your saved guides. Try again.", t.text("#save-warning"));
+    check("nothing was saved", t.guideKeys().length === 0 && !t.harness.store["fa-guides-index"]);
     t.close();
   });
 
