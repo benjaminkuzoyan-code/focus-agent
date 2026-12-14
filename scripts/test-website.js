@@ -958,6 +958,26 @@ async function openStudy(t, id) {
     t.close();
   });
 
+  /* --------------- review fix round, 6: email redaction --------------- */
+
+  await test("review 6: an email in a file is redacted on the wire", async () => {
+    const mail = "ada.teacherson@lakeview.example.test";
+    const files = [{ id: "m-1", kind: "doc", title: "Syllabus", text: `Email ${mail} with questions. Cells make ATP in the mitochondria.`, addedAt: 1 }];
+    const f = makeFetch();
+    const t = await boot({ seed: baseSeed({ meta: { [A.id]: { files } } }), fetch: f });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    await waitFor(() => f.coachCalls().length === 1);
+    const body = JSON.stringify(f.coachCalls()[0].body);
+    check("the POST body has no email address", !body.includes(mail) && body.includes("[email]"), body.slice(0, 200));
+    await waitFor(() => t.$("#guide"));
+    const g = t.harness.store[t.guideKeys()[0]] || { sources: [] };
+    check("the saved guide keeps the redacted excerpt", g.sources.length === 1 && !g.sources[0].text.includes(mail));
+    t.close();
+  });
+
   /* ----------------------------- write log ----------------------------- */
 
   const bad = allWrites.filter((k) => !(k === "fa-guides-index" || k.startsWith("fa-guide:")));

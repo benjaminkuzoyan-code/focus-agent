@@ -204,7 +204,25 @@ function rejects(fn, code) {
     check("topic cut to 200 code points", cp(long.request.payload.topic) === 200);
     const json = JSON.stringify(r);
     const leaked = [STUDENT_NAME, TEACHER_EMAIL, PORTAL_URL, FILE_URL, RAW_ID, assignment.id, "assignmentdetail", "drive.google.com"].filter((x) => json.includes(x));
-    check("privacy: no name, email, portal URL, file URL, raw id or assignment id", leaked.length === 0, leaked.join(" | "));
+    // Proves only that assignment and file METADATA stay off the wire. File
+    // text is sent on purpose; emails inside it are covered by the next test.
+    check("privacy: assignment and file metadata stay off the wire (student name, teacher email, URLs, raw and assignment ids)", leaked.length === 0, leaked.join(" | "));
+
+    const withEmail = [{ id: "mail-1", title: "Email notes", text: `  Questions? Email ${TEACHER_EMAIL} or first.last+bio@school.example.org today. Cells make ATP.` }];
+    const red = await SG().buildRequest({ assignment, files: withEmail, now: Date.now(), newId, subtle });
+    const src = red.request.learningContext.sources[0];
+    const wire = JSON.stringify(red.request);
+    check("privacy: emails inside file text are redacted on the wire", !wire.includes(TEACHER_EMAIL) && !wire.includes("first.last+bio@school.example.org") && !/@/.test(src.text), src.text);
+    check("redacted text reads [email] in their place", src.text === "Questions? Email [email] or [email] today. Cells make ATP.", src.text);
+    check("offsets are computed on the redacted text", src.start === 2 && src.end - src.start === cp(src.text), `${src.start}-${src.end} for ${cp(src.text)}`);
+    check("version hashes the redacted text", src.version === (await SG().sourceVersion(src.text, subtle)));
+    const pv = SG().previewSources(withEmail, null);
+    check("the preview counts the redacted text too", pv.rows[0].sendChars === cp(src.text), `${pv.rows[0].sendChars} vs ${cp(src.text)}`);
+    const t0 = Date.now();
+    SG().redactEmails("a".repeat(200000) + "@");
+    SG().redactEmails("a.".repeat(100000) + "@" + "b.".repeat(50000));
+    check("redaction stays fast on long unbroken text", Date.now() - t0 < 500, `${Date.now() - t0} ms`);
+    check("text without an @ is unchanged", (await SG().buildRequest({ assignment, files: [{ id: "x", title: "X", text: "a.b at c dot com, 5 @ 3" }], now: Date.now(), newId, subtle })).request.learningContext.sources[0].text === "a.b at c dot com, 5 @ 3");
     let code = "";
     try {
       await SG().buildRequest({ assignment, files: [{ id: "a", title: "A", text: "  " }], now: Date.now(), newId, subtle });
