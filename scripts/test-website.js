@@ -1004,6 +1004,39 @@ async function openStudy(t, id) {
     u.close();
   });
 
+  await test("round 3, item 5: Open refuses a record the index no longer lists", async () => {
+    const t = await readyWhileOnB();
+    const key = t.guideKeys()[0];
+    const id = key.slice("fa-guide:".length);
+    // Index entry gone, record still on disk, and no change event reaches this tab.
+    delete t.harness.store["fa-guides-index"][id];
+    check("the record is still on disk", !!t.harness.store[key]);
+    const open = [...t.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Open");
+    check("the stale notice still offers Open", !!open);
+    if (open) open.click();
+    await sleep(40);
+    check("Open does not show an unindexed guide", !t.$("#guide"));
+    check("it says the guide was deleted", t.text("#study-status").includes("This guide was deleted."), t.text("#study-status"));
+    t.close();
+
+    // A null placeholder with its index entry still there is refused too.
+    const u = await readyWhileOnB();
+    const key2 = u.guideKeys()[0];
+    u.harness.store[key2] = null;
+    const open2 = [...u.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Open");
+    if (open2) open2.click();
+    await sleep(40);
+    check("Open does not show a null placeholder", !u.$("#guide") && u.text("#study-status").includes("This guide was deleted."), u.text("#study-status"));
+    u.close();
+
+    // Another tab's Delete arrives as a null record (a tombstone) first.
+    const w = await readyWhileOnB();
+    w.harness.external({ [w.guideKeys()[0]]: null });
+    await sleep(40);
+    check("a record overwritten with null drops the ready notice", !/is ready/.test(w.text("#study-status")), w.text("#study-status"));
+    w.close();
+  });
+
   await test("review 4: an unsaved guide says so in the notice", async () => {
     const t = await readyWhileOnB({ failSet: (obj) => Object.keys(obj).some((k) => k.startsWith("fa-guide:")) });
     check("notice says it couldn't save right away", /Made your guide for .* but couldn't save it\./.test(t.text("#study-status")) && t.text("#study-status").includes("Storage is full"), t.text("#study-status"));

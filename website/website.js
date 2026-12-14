@@ -109,7 +109,8 @@
     const guideKeys = Object.keys(changes).filter((k) => k === "fa-guides-index" || k.startsWith("fa-guide:"));
     if (guideKeys.length) {
       const removed = guideKeys
-        .filter((k) => k.startsWith("fa-guide:") && changes[k].newValue === undefined)
+        // Removed, or overwritten with null (a Delete's tombstone, round 3).
+        .filter((k) => k.startsWith("fa-guide:") && changes[k].newValue == null)
         .map((k) => k.slice("fa-guide:".length));
       site.study.guidesChanged(removed);
       renderTab("study", "guides", { removed });

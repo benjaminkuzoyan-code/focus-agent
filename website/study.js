@@ -410,8 +410,10 @@
 
   /**
    * Open a ready notice's guide. A saved one is read back first, so a
-   * guide deleted elsewhere never shows from memory (round 2, item 5). A
-   * guide that couldn't be saved lives only in memory, so it opens as is.
+   * guide deleted elsewhere never shows from memory (round 2, item 5), and
+   * only if the index still lists it and its record is real (round 3, item
+   * 5: a change event this tab missed). A guide that couldn't be saved
+   * lives only in memory, so it opens as is.
    */
   async function openReady(n) {
     if (!n.saved) {
@@ -421,7 +423,7 @@
     }
     let g = null;
     try {
-      g = await site.store.get(n.guideId);
+      g = await site.store.getListed(n.guideId);
     } catch (err) {
       if (state.notice !== n) return;
       state.notice = err && err.code === "damaged" ? { kind: "damaged", guideId: n.guideId } : { kind: "error", text: SG().errorMessage(err), job: null };
