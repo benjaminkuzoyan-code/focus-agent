@@ -4212,11 +4212,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
   }
   if (changes.pendingDone?.newValue) showPendingDone(changes.pendingDone.newValue);
-  // The worker flips idleAskAt / lastActiveAt; the ring should show it now.
+  // The worker flips idleAskAt / lastActiveAt; the ring should show it now. The paper-mode
+  // decision is a mode-only write, and the clock line has to show it too.
   if (changes.activeSession && current && $("view-work").classList.contains("active")) {
     const was = changes.activeSession.oldValue;
     const now = changes.activeSession.newValue;
-    if (Boolean(was?.idleAskAt) !== Boolean(now?.idleAskAt) || Boolean(was?.timeUpAt) !== Boolean(now?.timeUpAt) || Boolean(was) !== Boolean(now) || was?.plannedMin !== now?.plannedMin) restoreClock();
+    if (Boolean(was?.idleAskAt) !== Boolean(now?.idleAskAt) || Boolean(was?.timeUpAt) !== Boolean(now?.timeUpAt) || Boolean(was) !== Boolean(now) || was?.plannedMin !== now?.plannedMin || was?.mode !== now?.mode) restoreClock();
   }
 });
 
