@@ -1014,6 +1014,14 @@ async function openStudy(t, id) {
     check("every sidebar :root token is in website.css with the same value", Object.keys(panel).length > 10 && diff.length === 0, diff.join(","));
     const css = read(path.join(WEB, "website.css"));
     check("website.css uses #0b0c14", css.includes("#0b0c14"));
+    // Review 9: button labels stay on one line; the title side wraps instead.
+    const rule = (sel) => {
+      const m = css.match(new RegExp("(^|\\n)" + sel.replace(/\./g, "\\.") + "\\s*{([^}]*)}"));
+      return m ? m[2] : "";
+    };
+    check("buttons keep their label on one line", /white-space:\s*nowrap/.test(rule(".btn")), rule(".btn"));
+    check("the Home title side can shrink and wrap", /min-width:\s*0/.test(rule(".due-text")) && /flex:\s*1/.test(rule(".due-text")), rule(".due-text"));
+    check("the Study this button never shrinks", /flex:\s*none|flex-shrink:\s*0/.test(rule(".due-item .study-this")), rule(".due-item .study-this"));
     const reduce = css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*{([\s\S]*?)\n}/);
     check("reduced motion turns animation and transition off", !!reduce && /animation:\s*none/.test(reduce[1]) && /transition:\s*none/.test(reduce[1]));
   });

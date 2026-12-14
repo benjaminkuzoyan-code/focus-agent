@@ -101,6 +101,7 @@ h3 { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
   padding: 10px 20px; border-radius: 999px;
   border: 1px solid var(--edge); background: var(--glass-strong); color: var(--ink);
   cursor: pointer;
+  white-space: nowrap; /* labels stay on one line; the text beside them wraps instead */
 }
 .btn.primary { background: var(--grad); color: #fff; border-color: transparent; }
 .btn.ghost { background: transparent; }
@@ -112,6 +113,8 @@ h3 { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
 .greeting { font-size: 36px; }
 .due-list { list-style: none; }
 .due-item { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.due-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.due-item .study-this { flex: none; }
 .due-title { font-size: 18px; font-weight: 700; }
 .due-meta { font-size: 14px; }
 

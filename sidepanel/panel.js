@@ -3987,17 +3987,27 @@ async function sendChat(text) {
 /**
  * The website is a full page, so students get more room to study than the
  * sidebar has. Reuse a website tab that's already open (any #tab) instead
- * of stacking duplicates.
+ * of stacking duplicates. Repeat clicks while one open is still running
+ * are ignored, so a fast double click can't make two tabs.
  */
+let websiteOpening = false;
 async function openWebsite() {
-  const url = chrome.runtime.getURL("website/index.html");
-  const tabs = await chrome.tabs.query({});
-  const open = tabs.find((t) => typeof t.url === "string" && t.url.startsWith(url));
-  if (open) {
-    await chrome.tabs.update(open.id, { active: true });
-    await chrome.windows.update(open.windowId, { focused: true });
-  } else {
-    await chrome.tabs.create({ url });
+  if (websiteOpening) return;
+  websiteOpening = true;
+  try {
+    const url = chrome.runtime.getURL("website/index.html");
+    const tabs = await chrome.tabs.query({});
+    // Exactly the website: the page itself or the page plus a #tab, not a look-alike.
+    const isWebsite = (u) => typeof u === "string" && (u === url || u.startsWith(url + "#"));
+    const open = tabs.find((t) => isWebsite(t.url));
+    if (open) {
+      await chrome.tabs.update(open.id, { active: true });
+      await chrome.windows.update(open.windowId, { focused: true });
+    } else {
+      await chrome.tabs.create({ url });
+    }
+  } finally {
+    websiteOpening = false;
   }
 }
 

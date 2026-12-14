@@ -49,21 +49,24 @@ function fn(source, start) {
   });
 
   await test("openWebsite()", async () => {
-    const src = fn(read("sidepanel/panel.js"), "async function openWebsite()");
+    // The in-flight flag sits right above the function (review 8).
+    const src = fn(read("sidepanel/panel.js"), "let websiteOpening = false;");
     const page = "chrome-extension://abc/website/index.html";
-    function run(tabs) {
+    function run(tabs, { twice = false } = {}) {
       const calls = { create: [], update: [], focus: [], query: [] };
       const chrome = {
         runtime: { getURL: (p) => "chrome-extension://abc/" + p },
         tabs: {
-          query: async (q) => { calls.query.push(q); return tabs; },
+          // A slow query, like a busy browser, so a second click lands mid-flight.
+          query: async (q) => { calls.query.push(q); await new Promise((r) => setTimeout(r, 20)); return tabs; },
           create: async (o) => { calls.create.push(o); return { id: 9, ...o }; },
           update: async (id, o) => { calls.update.push([id, o]); return { id }; },
         },
         windows: { update: async (id, o) => { calls.focus.push([id, o]); return { id }; } },
       };
-      const ctx = vm.createContext({ chrome });
+      const ctx = vm.createContext({ chrome, setTimeout });
       vm.runInContext(src + "\nthis.openWebsite = openWebsite;", ctx);
+      if (twice) return Promise.all([ctx.openWebsite(), ctx.openWebsite(), ctx.openWebsite()]).then(() => calls);
       return ctx.openWebsite().then(() => calls);
     }
     const fresh = await run([{ id: 1, windowId: 3, url: "https://portal.example.test/" }]);
@@ -72,6 +75,14 @@ function fn(source, start) {
     check("open website tab: activates it", open.update.length === 1 && open.update[0][0] === 7 && open.update[0][1].active === true, JSON.stringify(open.update));
     check("open website tab: focuses its window", open.focus.length === 1 && open.focus[0][0] === 4 && open.focus[0][1].focused === true);
     check("open website tab: no new tab", open.create.length === 0);
+    const lookalike = await run([{ id: 5, windowId: 2, url: page + ".bak" }, { id: 6, windowId: 2, url: page + "?x=1" }, { id: 8, windowId: 2, url: "chrome-extension://abc/website/index.htmlx#home" }]);
+    check("look-alike URLs are not the website tab: creates one", lookalike.create.length === 1 && lookalike.update.length === 0, JSON.stringify(lookalike));
+    const bare = await run([{ id: 11, windowId: 6, url: page }]);
+    check("the bare website URL is matched", bare.update.length === 1 && bare.update[0][0] === 11 && bare.create.length === 0);
+    const rapid = await run([{ id: 1, windowId: 3, url: "https://portal.example.test/" }], { twice: true });
+    check("rapid repeat clicks open one tab", rapid.create.length === 1 && rapid.query.length === 1, JSON.stringify(rapid));
+    const after = await run([]);
+    check("the button works again after the first open finishes", after.create.length === 1);
   });
 
   await test("wiring", () => {
