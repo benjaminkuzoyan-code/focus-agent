@@ -1918,6 +1918,39 @@ function offerGoogleFiles(wrap) {
   wrap.scrollTop = wrap.scrollHeight;
 }
 
+/**
+ * A typed "make me a practice test" should open the real graded practice test, not
+ * plain chat (2026-12-13 trace: chat stalled while the tool sat behind a chip). Returns
+ * true only when it handled the message; any doubt returns false so sendWork falls back
+ * to plain chat.
+ */
+async function routeTypedStudyRequest(msg) {
+  const intent = FA.studyIntent?.detect(msg);
+  if (!intent) return false;
+  if (intent.kind !== "test") return false;
+  // The server's practice test refuses to build without file text, so never route there without it.
+  let files;
+  try {
+    files = await filesForBrain();
+  } catch {
+    return false;
+  }
+  if (!FA.studyIntent.hasFileText(files)) return false;
+
+  current.thread.push({ role: "user", text: msg, at: Date.now() });
+  renderThread();
+  await saveThread();
+  try {
+    if (current.tests.length) await showPracticeTest();
+    else await buildPracticeTest({ topic: intent.topic });
+  } catch (e) {
+    console.warn("[Focus Agent] practice test failed:", e.message);
+    $("work-typing")?.remove();
+    await pushCoach("The coach didn't answer that one — try again in a sec.", { kind: "nudge" });
+  }
+  return true;
+}
+
 async function sendWork(text) {
   if (!current) return;
   const msg = (text ?? $("work-input").value).trim();
@@ -1932,6 +1965,9 @@ async function sendWork(text) {
     await saveThread();
     return runPrecheck(msg);
   }
+
+  // Chips call sendWork with their own text and are never rerouted; only typed input is.
+  if (!text && (await routeTypedStudyRequest(msg))) return;
 
   current.thread.push({ role: "user", text: msg, at: Date.now() });
   renderThread();

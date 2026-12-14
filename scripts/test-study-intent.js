@@ -1,0 +1,233 @@
+/**
+ * scripts/test-study-intent.js - Tests for lib/study-intent.js (the detector that spots a
+ * typed "make me a practice test" / "quiz me" request in the work chat) and for the panel
+ * routing that opens the real study tool instead of plain chat. Plain node, no dependencies.
+ *
+ * Run all:          node scripts/test-study-intent.js
+ * Run one group:    node scripts/test-study-intent.js "test intent"   (or: "test route",
+ *                   "test wiring")
+ *   Any argument filters cases whose name starts with it.
+ *
+ * "test ..." cases cover the practice-test request: the detector, the sendWork routing
+ * (panel.js functions sliced out and run in a node vm with recording stubs) and the wiring.
+ */
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const ROOT = path.join(__dirname, "..");
+const GROUP = process.argv[2] || "";
+
+// lib/study-intent.js is the thing under test: a missing file is a failing case, not a crash.
+let studyIntent = null;
+let loadError = "";
+try {
+  studyIntent = require(path.join(ROOT, "lib", "study-intent.js"));
+} catch (e) {
+  loadError = e.message;
+}
+
+/* ----------------------------- harness ---------------------------- */
+
+const results = [];
+let failed = 0;
+const check = (name, ok, detail = "") => {
+  if (!ok) failed += 1;
+  results.push(`${ok ? "✓" : "✗"} ${name}${!ok && detail ? " — " + detail : ""}`);
+};
+const cases = [];
+const defineCase = (name, fn) => cases.push({ name, fn });
+const readSrc = (...p) => fs.readFileSync(path.join(ROOT, ...p), "utf8");
+const show = (v) => JSON.stringify(v);
+
+/** Source of one top-level function: opening line to the first "}" at column 0. */
+function sliceFn(src, opening) {
+  const at = src.indexOf(opening);
+  if (at < 0) throw new Error("marker not found: " + opening);
+  const end = src.indexOf("\n}\n", at);
+  return src.slice(at, end < 0 ? src.length : end + 3);
+}
+
+const TRACE =
+  "hey coach, i have my final on thursday, can you make me a practice test on everything based from unit 4?";
+const FILE_TEXT = "Unit 4 gases. ".repeat(180); // about 2,500 chars, like the trace's attached file
+
+/* --------------------- detector (test intent) --------------------- */
+
+defineCase("test intent module loads", () => {
+  check("lib/study-intent.js loads and exposes detect + hasFileText", !loadError && typeof studyIntent?.detect === "function" && typeof studyIntent?.hasFileText === "function", loadError);
+});
+
+defineCase("test intent positives", () => {
+  const positives = [
+    ["make me a practice test", ""],
+    [TRACE, "unit 4"],
+    ["just build the practice test right now", ""],
+    ["practice test on gases", "gases"],
+    ["give me a practice exam", ""],
+    ["mock test", ""],
+    ["Can you make me a practice test about stoichiometry please", "stoichiometry"],
+    ["write me a practice test for my final", ""],
+    ["i don't get gases, can you make me a practice test", ""],
+  ];
+  for (const [text, topic] of positives) {
+    const got = studyIntent?.detect?.(text);
+    check(`detect ${show(text)} -> test, topic ${show(topic)}`, got?.kind === "test" && got.topic === topic, `got ${show(got)}`);
+  }
+});
+
+defineCase("test intent negatives", () => {
+  const negatives = [
+    "when is my test",
+    "what's on the practice test?",
+    "did I do well on the test",
+    "how many questions are on the final",
+    "I have a test tomorrow",
+    "I have a practice test tomorrow",
+    "I want to do well on the practice test",
+    "don't make me a practice test yet",
+    "don’t make me a practice test yet",
+    "how do I make a practice test",
+  ];
+  for (const text of negatives) {
+    const got = studyIntent?.detect?.(text);
+    check(`detect ${show(text)} -> null`, studyIntent?.detect && got === null, `got ${show(got)}`);
+  }
+  for (const bad of ["", null, undefined, 123]) {
+    check(`detect ${show(bad)} -> null (fails closed)`, studyIntent?.detect && studyIntent.detect(bad) === null);
+  }
+});
+
+defineCase("test intent topic cap and speed", () => {
+  const long = studyIntent?.detect?.("make me a practice test on " + "x".repeat(400));
+  check("topic capped at 120 characters", long?.kind === "test" && long.topic.length === 120, `got length ${long?.topic?.length}`);
+  const started = Date.now();
+  const adversarial = studyIntent?.detect?.("make me a ".repeat(500));
+  const ms = Date.now() - started;
+  check("5000-char adversarial string returns null in under 50 ms", studyIntent?.detect && adversarial === null && ms < 50, `${ms} ms, got ${show(adversarial)}`);
+});
+
+defineCase("test intent hasFileText", () => {
+  const h = studyIntent?.hasFileText;
+  check("[] -> false", h && h([]) === false);
+  check("null -> false", h && h(null) === false);
+  check("[{}] -> false", h && h([{}]) === false);
+  check("[{ text: '   ' }] -> false", h && h([{ text: "   " }]) === false);
+  check("[{ text: 'Unit 4 gases' }] -> true", h && h([{ text: "Unit 4 gases" }]) === true);
+});
+
+/* -------------------- routing (sendWork in a vm) ------------------- */
+
+/**
+ * Run sendWork + routeTypedStudyRequest from the real panel.js against stubs that record
+ * calls. Pass sendArg to simulate a chip (sendWork("text")); leave it undefined for typed input.
+ */
+async function runSend({ typed, sendArg, files, tests = [], quiz = false, withModule = true }) {
+  const panel = readSrc("sidepanel", "panel.js");
+  const source = sliceFn(panel, "async function routeTypedStudyRequest(") + "\n" + sliceFn(panel, "async function sendWork(");
+  const calls = { chat: [], build: [], show: [], coachMsgs: [] };
+  const inputs = { "work-input": { value: typed ?? "" } };
+  const fakeEl = () => ({ value: "", remove() {}, appendChild() {}, scrollTop: 0, scrollHeight: 0 });
+  const sandbox = {
+    current: { assignment: { id: "a1", title: "Chem homework", type: "homework" }, steps: [], thread: [], files: [], tests, quiz, awaitingDraft: false },
+    settings: {},
+    ranked: [],
+    $: (id) => inputs[id] || (inputs[id] = fakeEl()),
+    renderThread() {},
+    saveThread: async () => {},
+    showWorkTyping() {},
+    runPrecheck: async () => {},
+    filesForBrain: async () => files,
+    showPracticeTest: async () => { calls.show.push(true); },
+    buildPracticeTest: async (opts) => { calls.build.push(opts); },
+    pushCoach: async (text) => { calls.coachMsgs.push(text); },
+    readOpenDoc: async () => ({ doc: null, note: "" }),
+    docTarget: async () => ({}),
+    devAllowed: () => false,
+    chatBrain: async () => ({}),
+    applyDocOpsFromReply: async (reply) => reply,
+    offerGoogleFiles() {},
+    console,
+    Date,
+    FA: {
+      studyIntent: withModule ? studyIntent : undefined,
+      coach: { chat: async (_thread, context) => { calls.chat.push(context); return { reply: "ok" }; } },
+      store: { getSessions: async () => [], getActiveSession: async () => null },
+      computeStreak: () => 0,
+      google: { isConnected: async () => false },
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox);
+  await vm.runInContext("sendWork", sandbox)(sendArg);
+  return { calls, current: sandbox.current };
+}
+
+defineCase("test route trace message opens the practice test", async () => {
+  const r = await runSend({ typed: TRACE, files: [{ title: "Unit 4", text: FILE_TEXT }] });
+  check("buildPracticeTest called once with topic 'unit 4'", r.calls.build.length === 1 && r.calls.build[0].topic === "unit 4", show(r.calls.build));
+  check("plain chat not called", r.calls.chat.length === 0);
+  const user = r.current.thread.filter((m) => m.role === "user");
+  check("typed text shows as the student's own message", user.length === 1 && user[0].text === TRACE, show(user));
+});
+
+defineCase("test route no file text goes to plain chat", async () => {
+  const r = await runSend({ typed: TRACE, files: [] });
+  check("chat called once", r.calls.chat.length === 1);
+  check("no practice-test function called", r.calls.build.length === 0 && r.calls.show.length === 0);
+});
+
+defineCase("test route existing test is shown, not rebuilt", async () => {
+  const r = await runSend({ typed: "make me a practice test", files: [{ title: "Unit 4", text: FILE_TEXT }], tests: [{ id: "t1", questions: [{}] }] });
+  check("showPracticeTest called once", r.calls.show.length === 1);
+  check("buildPracticeTest not called directly", r.calls.build.length === 0);
+  check("plain chat not called", r.calls.chat.length === 0);
+});
+
+defineCase("test route questions about tests stay chat", async () => {
+  const r = await runSend({ typed: "what's on the practice test?", files: [{ title: "Unit 4", text: FILE_TEXT }] });
+  check("chat called", r.calls.chat.length === 1);
+  check("no practice-test function called", r.calls.build.length === 0 && r.calls.show.length === 0);
+});
+
+defineCase("test route chip-sent text is never rerouted", async () => {
+  const chip = 'I\'m stuck on this step: "Make a practice test on unit 4". What\'s the smallest next thing I can do?';
+  const r = await runSend({ typed: "", sendArg: chip, files: [{ title: "Unit 4", text: FILE_TEXT }] });
+  check("chat called", r.calls.chat.length === 1);
+  check("no practice-test function called", r.calls.build.length === 0 && r.calls.show.length === 0);
+});
+
+defineCase("test route missing module fails closed", async () => {
+  const r = await runSend({ typed: TRACE, files: [{ title: "Unit 4", text: FILE_TEXT }], withModule: false });
+  check("chat called", r.calls.chat.length === 1);
+  check("no practice-test function called", r.calls.build.length === 0 && r.calls.show.length === 0);
+});
+
+/* ------------------------------ wiring ----------------------------- */
+
+defineCase("test wiring", () => {
+  const pkg = JSON.parse(readSrc("package.json"));
+  check("package.json test script runs scripts/test-study-intent.js", String(pkg.scripts?.test).includes("node scripts/test-study-intent.js"));
+  const html = readSrc("sidepanel", "panel.html");
+  const at = html.indexOf("../lib/study-intent.js");
+  const panelAt = html.indexOf('src="panel.js"');
+  check("panel.html loads ../lib/study-intent.js before panel.js", at > -1 && panelAt > at);
+});
+
+/* ----------------------------- runner ----------------------------- */
+
+(async () => {
+  const run = cases.filter((c) => c.name.startsWith(GROUP));
+  for (const c of run) {
+    try {
+      await c.fn();
+    } catch (e) {
+      failed += 1;
+      results.push(`✗ ${c.name} — threw: ${e.message}`);
+    }
+  }
+  console.log(results.join("\n"));
+  console.log(`\n${run.length} case group(s) run${GROUP ? ` (filter: ${GROUP})` : ""}`);
+  console.log(failed ? `${failed} FAILED` : "ALL PASSED");
+  process.exit(failed ? 1 : 0);
+})();
