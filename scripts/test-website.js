@@ -91,7 +91,7 @@ function resultFor(request, over = {}) {
       {
         id: "c1",
         title: "ATP stores energy",
-        explanation: "ATP is how cells store energy. It is made in the mitochondria. Cells spend it to do work like moving muscles. That is why you get tired when you run out.",
+        explanation: "ATP is how cells store energy. It is made in the mitochondria. Cells spend it to do work like moving muscles. That is why you get tired when you run out. The cell keeps making more of it all day long, so the supply never runs dry while you eat and breathe.",
         workedExample: "Hypothetical: a phone battery stores charge for later.",
         recallQuestions: [{ question: "Where is ATP made?", answer: "In the mitochondria.", refs: [ref] }],
         refs: [ref],
@@ -209,7 +209,7 @@ async function boot({ seed = baseSeed(), fetch = makeFetch(), failSet, confirmVa
   vc.on("error", (...a) => errors.push("console.error: " + a.join(" ")));
   const harness = makeChrome(seed, { failSet });
   const locks = fakeLocks();
-  const spy = { prints: 0, scrolls: [], confirms: [] };
+  const spy = { prints: 0, scrolls: [], confirms: [], confirmValue };
   const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
   const dom = new JSDOM(html, {
     url: "chrome-extension://test/website/index.html" + hash,
@@ -224,7 +224,7 @@ async function boot({ seed = baseSeed(), fetch = makeFetch(), failSet, confirmVa
       window.fetch = fetch.fn;
       Object.defineProperty(window.navigator, "locks", { value: locks, configurable: true });
       window.print = () => { spy.prints += 1; };
-      window.confirm = (msg) => { spy.confirms.push(msg); return confirmValue; };
+      window.confirm = (msg) => { spy.confirms.push(msg); return spy.confirmValue; };
       window.Element.prototype.scrollIntoView = function scrollIntoView() { spy.scrolls.push(this); };
     },
   });
@@ -405,6 +405,229 @@ async function openStudy(t, id) {
     check("nothing saved on rejection", t.guideKeys().length === 0 && !t.harness.store["fa-guides-index"]);
     check("no reader on rejection", !t.$("#guide"));
     t.close();
+  });
+
+  /* ------------------------- Task 2: preview ------------------------- */
+
+  const totalOf = (t) => Number((t.text("#preview-total").match(/[\d,]+/) || ["0"])[0].replace(/,/g, ""));
+
+  await test("preview: untick and limits", async () => {
+    const f = makeFetch();
+    const t = await boot({ fetch: f });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    const before = totalOf(t);
+    t.click(t.$$("#preview .source-row input[type=checkbox]")[1]);
+    await sleep(10);
+    const after = totalOf(t);
+    check("unticking a file lowers the total", after > 0 && after < before, `${before} -> ${after}`);
+    check("unticked row says Not sent", /Not sent/.test(t.$$("#preview .source-row")[1].textContent));
+    t.click("#send-guide");
+    await waitFor(() => t.$("#guide"));
+    const payload = f.coachCalls()[0] && f.coachCalls()[0].body.payload;
+    check("only ticked files are sent", payload && payload.learningContext.sources.length === 1 && payload.payload.sourceIds.join(",") === "file-1", payload ? payload.payload.sourceIds.join(",") : "no call");
+    t.close();
+
+    const nine = Array.from({ length: 9 }, (_, i) => ({ id: `n${i}`, title: `Notes ${i + 1}`, text: `Notes number ${i + 1} about cells.` }));
+    const u = await boot({ seed: baseSeed({ meta: { [A.id]: { files: nine } } }) });
+    await openStudy(u, A.id);
+    u.click("#make-guide");
+    await sleep(10);
+    const boxes = u.$$("#preview .source-row input[type=checkbox]");
+    check("with 9 files only 8 start ticked", boxes.length === 9 && boxes.filter((b) => b.checked).length === 8 && !boxes[8].checked);
+    u.click(boxes[8]);
+    await sleep(10);
+    check("ticking a 9th disables Send", u.$("#send-guide").disabled === true);
+    check("ticking a 9th says Pick up to 8 files.", u.text("#preview").includes("Pick up to 8 files."), u.text("#preview"));
+    for (const b of u.$$("#preview .source-row input[type=checkbox]")) if (b.checked) u.click(b);
+    await sleep(10);
+    check("none ticked disables Send", u.$("#send-guide").disabled === true && u.$$("#preview .source-row input:checked").length === 0);
+    u.close();
+  });
+
+  await test("double click sends once", async () => {
+    const f = makeFetch();
+    const t = await boot({ fetch: f });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    const send = t.$("#send-guide");
+    send.click();
+    send.click();
+    await waitFor(() => t.$("#guide"));
+    await sleep(20);
+    check("double-clicking Send makes one /coach request", f.coachCalls().length === 1, String(f.coachCalls().length));
+    t.close();
+  });
+
+  /* -------------------------- Task 2: reader -------------------------- */
+
+  await test("reader", async () => {
+    const t = await boot();
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    await waitFor(() => t.$("#guide"));
+    const card = t.$("#guide .concept");
+    check("Try first holds the recall question", card.querySelector(".try-first .recall .recall-q").textContent === "Where is ATP made?" && /Try first/.test(card.querySelector(".try-first").textContent));
+    const answer = card.querySelector(".answer");
+    check("answer hidden until Show answer", answer.hidden === true && card.querySelector(".show-answer").textContent === "Show answer");
+    t.click(card.querySelector(".show-answer"));
+    check("Show answer reveals it and reads Hide answer", answer.hidden === false && answer.textContent === "In the mitochondria." && card.querySelector(".show-answer").textContent === "Hide answer");
+    const full = card.querySelector(".full");
+    check("long explanation: .full hidden until More", full && full.hidden === true && card.querySelector(".more") && card.querySelector(".more").textContent === "More");
+    t.click(card.querySelector(".more"));
+    check("More shows the full explanation", full.hidden === false && card.querySelector(".more").textContent === "Less");
+    const ex = card.querySelector(".example");
+    check("example hidden until Example", ex.hidden === true && card.querySelector(".example-btn").textContent === "Example");
+    t.click(card.querySelector(".example-btn"));
+    check("Example shows the worked example", ex.hidden === false && ex.textContent.includes("phone battery"));
+    const key = t.guideKeys()[0];
+    const g = t.harness.store[key];
+    const want = t.window.FA.studyGuide.resolveRef(g.result.concepts[0].refs[0], g.sources);
+    const src = card.querySelector(".sources li");
+    check("sources show the file name", src && src.querySelector(".source-file").textContent === "Chapter 3 notes.pdf");
+    check("sources quote the excerpt (emoji safe)", want === "😀 Cell" && src.querySelector(".quote").textContent === `“${want}”`, src ? src.querySelector(".quote").textContent : "none");
+    check("gaps read Your files didn't cover", t.text("#guide .gaps") === "Your files didn't cover: Photosynthesis", t.text("#guide .gaps"));
+    const chips = t.$$("#guide .concept-chip");
+    check("one chip per concept", chips.length === 2 && chips[1].textContent === "Glycolysis");
+    t.click(chips[1]);
+    check("a chip scrolls to its card", t.spy.scrolls.length === 1 && t.spy.scrolls[0] === t.$$("#guide .concept")[1]);
+    t.click("#print-guide");
+    check("Print / Save as PDF calls print once", t.spy.prints === 1 && /Print/.test(t.text("#print-guide")));
+    t.spy.confirmValue = false;
+    t.click("#delete-guide");
+    await sleep(20);
+    check("Delete with confirm false keeps the guide", t.guideKeys().length === 1 && !!t.$("#guide") && t.spy.confirms.includes("Delete this guide?"));
+    t.spy.confirmValue = true;
+    t.click("#delete-guide");
+    await waitFor(() => !t.$("#guide"));
+    check("Delete removes the key and index entry", t.guideKeys().length === 0 && Object.keys(t.harness.store["fa-guides-index"] || {}).length === 0);
+    check("Delete returns to the list", !t.$("#guide") && !!t.$("#study-pick"));
+    check("remove used the fa-guides lock", t.locks.names.length >= 2 && t.locks.names.every((n) => n === "fa-guides"));
+    t.close();
+  });
+
+  function seededGuide({ guideId, assignmentId, assignmentTitle, createdAt, title, course = "Biology Honors" }) {
+    const source = { sourceId: "file-1", version: "0123456789abcdef", page: null, start: 0, end: cp(EMOJI_TEXT), text: EMOJI_TEXT };
+    return {
+      schemaVersion: 1,
+      guideId,
+      revision: 1,
+      assignmentId,
+      assignmentTitle,
+      course,
+      createdAt,
+      requestId: "sg-seed",
+      topic: assignmentTitle,
+      scope: { courseRef: course, schoolYearRef: "2026-2027" },
+      preferences: { format: "conciseText", detail: "standard", practiceFirst: true, freeText: "" },
+      sources: [source],
+      sourceNames: { "file-1": "Chapter 3 notes.pdf" },
+      result: resultFor({ learningContext: { sources: [source] } }, { title }),
+    };
+  }
+  function withGuides(seed, guides, extraIndex = {}) {
+    seed["fa-guides-index"] = { ...extraIndex };
+    for (const g of guides) {
+      seed["fa-guide:" + g.guideId] = g;
+      seed["fa-guides-index"][g.guideId] = { assignmentId: g.assignmentId, assignmentTitle: g.assignmentTitle, course: g.course, title: g.result.title, createdAt: g.createdAt, bytes: 1000 };
+    }
+    return seed;
+  }
+
+  await test("saved guides", async () => {
+    const gA = seededGuide({ guideId: "g-a", assignmentId: A.id, assignmentTitle: A.title, createdAt: 3000, title: "Guide for A" });
+    const gD = seededGuide({ guideId: "g-done", assignmentId: D.id, assignmentTitle: D.title, createdAt: 2000, title: "Guide for done work" });
+    const gZ = seededGuide({ guideId: "g-gone", assignmentId: "bb-Z", assignmentTitle: "Old quiz", createdAt: 1000, title: "Guide for a dropped assignment" });
+    const missing = { "g-missing": { assignmentId: "bb-Y", assignmentTitle: "Lost", course: "", title: "Lost guide", createdAt: 500, bytes: 10 } };
+    const t = await boot({ seed: withGuides(baseSeed(), [gA, gD, gZ], missing) });
+    await openStudy(t, A.id);
+    await waitFor(() => t.$$("#saved-guides .saved-guide").length === 4);
+    const ids = t.$$("#saved-guides .saved-guide").map((r) => r.dataset.id);
+    check("saved list shows every index entry, newest first", ids.join(",") === "g-a,g-done,g-gone,g-missing", ids.join(","));
+    check("saved guides come before Make a study guide", t.$("#saved-guides").compareDocumentPosition(t.$("#study-pick")) === t.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    check("each saved row has Open and Delete", t.$$("#saved-guides .saved-guide").every((r) => r.querySelector(".open-guide") && r.querySelector(".delete-guide")));
+    t.click('.open-guide[data-id="g-gone"]');
+    await waitFor(() => t.$("#guide"));
+    check("a guide for an assignment gone from the cache opens", t.text("#guide .guide-title") === "Guide for a dropped assignment");
+    t.click("#guide-back");
+    await waitFor(() => t.$$("#saved-guides .saved-guide").length === 4);
+    t.click('.open-guide[data-id="g-done"]');
+    await waitFor(() => t.$("#guide"));
+    check("a guide for done work opens", t.text("#guide .guide-title") === "Guide for done work");
+    t.click("#guide-back");
+    await waitFor(() => t.$$("#saved-guides .saved-guide").length === 4);
+    t.click('.open-guide[data-id="g-missing"]');
+    await waitFor(() => /Couldn't open this guide/.test(t.text("#study-status")));
+    check("a missing record says Couldn't open this guide.", /Couldn't open this guide\./.test(t.text("#study-status")) && !t.$("#guide"));
+    t.click('.delete-guide[data-id="g-gone"]');
+    await waitFor(() => !(t.harness.store["fa-guides-index"] || {})["g-gone"]);
+    check("Delete in the list removes that guide", !("fa-guide:g-gone" in t.harness.store) && !t.harness.store["fa-guides-index"]["g-gone"] && t.spy.confirms.includes("Delete this guide?"));
+    t.close();
+  });
+
+  await test("save failure", async () => {
+    const t = await boot({ failSet: (obj) => Object.keys(obj).some((k) => k.startsWith("fa-guide:")) });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    await waitFor(() => t.$("#guide"));
+    check("the guide stays on screen when saving fails", t.text("#guide .guide-title") === "Cell energy");
+    check("save warning says so with the storage-full reason", t.text("#save-warning").includes("Made your guide but couldn't save it.") && t.text("#save-warning").includes("Storage is full"), t.text("#save-warning"));
+    check("nothing saved", t.guideKeys().length === 0);
+    t.close();
+  });
+
+  await test("old coach server", async () => {
+    const f = makeFetch({ methods: ["chat", "practiceTest"] });
+    const t = await boot({ fetch: f });
+    await openStudy(t, A.id);
+    check("server without studyGuide says it can't make study guides", t.text("#study-status").includes("This coach server can't make study guides. Switch to the hosted coach in the sidebar (⚙ → coach server)."), t.text("#study-status"));
+    check("no Make my guide and no /coach request", !t.$("#make-guide") && f.coachCalls().length === 0);
+    t.close();
+  });
+
+  await test("XSS fixture renders as text", async () => {
+    const IMG = '<img src=x onerror="window.__pwned=1">';
+    const SCRIPT = "<script>window.__pwned=2</script>";
+    const BAD = `${IMG} ${SCRIPT}`;
+    const xssFiles = [{ id: "file-x", kind: "doc", title: `Notes ${IMG}`, text: `${SCRIPT} Cells make ATP. ${IMG}`, chars: 80, addedAt: 1 }];
+    const coach = (body) => {
+      const req = body.payload;
+      const s = req.learningContext.sources[0];
+      const ref = { sourceId: s.sourceId, version: s.version, page: null, start: s.start, end: s.end };
+      return envelope(req, {
+        title: `Title ${BAD}`,
+        objectives: [`Objective ${BAD}`],
+        concepts: [{ id: "c1", title: `Concept ${BAD}`, explanation: `Explain ${BAD}`, workedExample: `Example ${BAD}`, recallQuestions: [{ question: `Q ${BAD}`, answer: `A ${BAD}`, refs: [ref] }], refs: [ref], targetIds: [] }],
+        coverageGaps: [`Gap ${BAD}`],
+      });
+    };
+    const t = await boot({ seed: baseSeed({ meta: { [A.id]: { files: xssFiles } } }), fetch: makeFetch({ coach }) });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    check("file name with markup shows as text in the preview", t.$$("#preview img, #preview script").length === 0 && t.text("#preview").includes(IMG));
+    t.click("#send-guide");
+    await waitFor(() => t.$("#guide"));
+    await sleep(20);
+    const g = t.$("#guide");
+    check("reader creates no img or script elements", g && g.querySelectorAll("img, script").length === 0 && t.doc.querySelectorAll("img").length === 0);
+    const txt = g ? g.textContent : "";
+    check("literal markup is visible as text", txt.includes(`Title ${BAD}`) && txt.includes(`Objective ${BAD}`) && txt.includes(`Concept ${BAD}`) && txt.includes(`Q ${BAD}`) && txt.includes(`Gap ${BAD}`) && txt.includes(SCRIPT));
+    check("answer and example text are literal too", txt.includes(`A ${BAD}`) && txt.includes(`Example ${BAD}`) && txt.includes(`Explain ${BAD}`));
+    check("no payload ran", t.window.__pwned === undefined);
+    check("no model text in attributes", [...g.querySelectorAll("*")].every((n) => [...n.attributes].every((a) => !a.value.includes("<"))));
+    t.close();
+  });
+
+  await test("print styles", () => {
+    const css = fs.readFileSync(path.join(WEB, "website.css"), "utf8");
+    check("website.css has an @media print block", /@media\s+print\s*{/.test(css));
   });
 
   /* ----------------------------- write log ----------------------------- */

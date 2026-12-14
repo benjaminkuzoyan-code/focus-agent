@@ -378,6 +378,120 @@ function rejects(fn, code) {
     const server = "Selected material is too large. Narrow the sources and try again.";
     check("short server sentence shown as-is", m(new Error(server)) === server);
     check("anything else: generic", m(new Error("x".repeat(300))) === "Something went wrong. Try again." && m(null) === "Something went wrong. Try again.");
+    check("quota: storage is full", m(new Error("QUOTA_BYTES quota exceeded")) === "Storage is full. Delete an old guide and try again.");
+  });
+
+  /* ------------------------ retention and budget ------------------------ */
+
+  const padded = (assignmentId, createdAt, bytes) => {
+    const g = guideFor(assignmentId, createdAt);
+    const base = Buffer.byteLength(JSON.stringify(g), "utf8");
+    g.sourceNames.pad = "x".repeat(Math.max(0, bytes - base - 12));
+    return g;
+  };
+  const indexOf = (storage) => storage.data["fa-guides-index"] || {};
+
+  await test("retention: 3 per assignment", async () => {
+    const storage = fakeStorage();
+    const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
+    const b = guideFor("B", 50);
+    await store.save(b);
+    for (const t of [10, 20, 30]) await store.save(guideFor("A", t));
+    const out = await store.save(guideFor("A", 40));
+    const idx = indexOf(storage);
+    const aIds = Object.keys(idx).filter((id) => idx[id].assignmentId === "A").sort();
+    check("4th guide for an assignment evicts its oldest", aIds.join(",") === "guide-A-20,guide-A-30,guide-A-40", aIds.join(","));
+    check("evicted guide key removed", !("fa-guide:guide-A-10" in storage.data) && out.evicted.join(",") === "guide-A-10");
+    check("other assignments survive", idx[b.guideId] && `fa-guide:${b.guideId}` in storage.data);
+    check("guide + index set comes before the remove", JSON.stringify(storage.log.slice(-2).map((x) => x[0])) === '["set","remove"]');
+  });
+
+  await test("retention: 2,000,000-byte budget", async () => {
+    const storage = fakeStorage();
+    const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
+    const g1 = padded("A", 1, 800000);
+    const g2 = padded("B", 2, 800000);
+    const g3 = padded("C", 3, 800000);
+    await store.save(g1);
+    await store.save(g2);
+    const out = await store.save(g3);
+    const idx = indexOf(storage);
+    const total = Object.values(idx).reduce((n, e) => n + e.bytes, 0);
+    check("third big guide evicts the oldest", !idx[g1.guideId] && idx[g2.guideId] && idx[g3.guideId] && out.evicted.join(",") === g1.guideId, Object.keys(idx).join(","));
+    check("the guide being saved is kept", `fa-guide:${g3.guideId}` in storage.data);
+    check("total index bytes stay within the budget", total <= 2000000, String(total));
+  });
+
+  await test("retention: too big and failed writes", async () => {
+    const storage = fakeStorage();
+    const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
+    let code = "";
+    try {
+      await store.save(padded("A", 1, 2000001));
+    } catch (e) {
+      code = e.code;
+    }
+    check("a single guide over 2,000,000 bytes throws too-big", code === "too-big", code);
+    check("too-big writes nothing", storage.log.length === 0);
+
+    const flag = { fail: false };
+    const s2 = fakeStorage({ failSet: () => flag.fail });
+    const st2 = SG().createStore({ storage: s2, locks: fakeLocks(), now: () => 5 });
+    for (const t of [10, 20, 30]) await st2.save(guideFor("A", t));
+    const before = JSON.stringify(s2.data);
+    const logLen = s2.log.length;
+    flag.fail = true;
+    let threw = false;
+    try {
+      await st2.save(guideFor("A", 40));
+    } catch {
+      threw = true;
+    }
+    check("a failing set rejects the save", threw);
+    check("a failing set leaves index and guides unchanged", JSON.stringify(s2.data) === before);
+    check("a failing set removes nothing", s2.log.slice(logLen).every((x) => x[0] !== "remove"));
+  });
+
+  await test("remove", async () => {
+    const storage = fakeStorage();
+    const locks = fakeLocks();
+    const store = SG().createStore({ storage, locks, now: () => 5 });
+    const g = guideFor("A", 1);
+    await store.save(g);
+    await store.remove(g.guideId);
+    check("remove deletes the index entry and the key", !indexOf(storage)[g.guideId] && !(`fa-guide:${g.guideId}` in storage.data));
+    check("remove runs inside the fa-guides lock", locks.names.length === 2 && locks.names.every((n) => n === "fa-guides"));
+  });
+
+  await test("shortText", () => {
+    const st = SG().shortText;
+    const short = st("Short and sweet.");
+    check("short text is whole with more false", short.short === "Short and sweet." && short.more === false);
+    const s1 = "Cells store energy in ATP. ".repeat(5); // 135
+    const text = s1 + "Then a very long sentence keeps going and going without stopping for a period anywhere near the limit at all so it runs on";
+    const out = st(text);
+    check("cuts at a sentence end at or before 220", out.more === true && out.short.endsWith("ATP.") && cp(out.short) <= 220, JSON.stringify(out.short));
+    const noStop = "word ".repeat(80);
+    const o2 = st(noStop);
+    check("no sentence end cuts at a space with …", o2.more === true && o2.short.endsWith("…") && cp(o2.short) <= 221, JSON.stringify(o2.short.slice(-12)));
+    const emoji = "😀".repeat(300);
+    const o3 = st(emoji);
+    check("never splits an emoji", o3.more === true && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(o3.short) && !/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(o3.short));
+  });
+
+  await test("previewSources selection", () => {
+    const list = [
+      { id: "a", title: "A", text: "a".repeat(100) },
+      { id: "b", title: "B", text: "b".repeat(200) },
+      { id: "c", title: "C", text: "c".repeat(300) },
+    ];
+    const all = SG().previewSources(list);
+    const some = SG().previewSources(list, ["a", "c"]);
+    check("default selects every file", all.selectedCount === 3 && all.totalSend === 600);
+    check("unticks lower totalSend and selectedCount", some.selectedCount === 2 && some.totalSend === 400 && some.rows[1].selected === false && some.rows[1].sendChars === 0);
+    const nine = Array.from({ length: 9 }, (_, i) => ({ id: `n${i}`, title: `N${i}`, text: "x".repeat(10) }));
+    const p9 = SG().previewSources(nine);
+    check("only the first 8 start ticked", p9.selectedCount === 8 && p9.rows[8].selected === false);
   });
 
   /* ---------------------- ClaudeCoach.studyGuide ---------------------- */
