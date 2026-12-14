@@ -138,20 +138,36 @@ $("snap-btn").addEventListener("click", () => snapScreen());
  * calls dev; for a student the server forces tutor mode and refuses the
  * writing methods whatever the client sends, so this is belt-and-braces.
  */
-function devAllowed() {
+function devRoleCurrent() {
   // Positive, current authorization only: the server said "dev" for the
   // exact server + code in settings right now. Missing, "none", "student",
   // an old server that never says, or a health answer from a previous
-  // server/code all mean NO. The switch alone never grants anything.
+  // server/code all mean NO.
   const h = FA.bridgeHealth;
-  return Boolean(settings?.devMode) && Boolean(h) && h.role === "dev" && h.sig === FA.bridgeSig(settings?.bridgeUrl, settings?.bridgeToken);
+  return Boolean(h) && h.role === "dev" && h.sig === FA.bridgeSig(settings?.bridgeUrl, settings?.bridgeToken);
 }
+
+function devAllowed() {
+  // The switch alone never grants anything: it also needs the current role.
+  return Boolean(settings?.devMode) && devRoleCurrent();
+}
+
+/**
+ * Writing voice leaves the device (voiceProfile, writing prompts), so it is
+ * developer-only. This checks the server-granted ROLE, not the devMode switch,
+ * so Ben's answer mode keeps voice with the switch off. Friends build, unknown
+ * role, student, offline or a stale health answer all mean no.
+ */
+function voiceAllowed() {
+  return !document.body.classList.contains("friends-build") && devRoleCurrent();
+}
+FA.voice.setGate(voiceAllowed);
 
 /** Show/hide the developer controls to match the server's answer. */
 function applyRoleUI() {
   const h = FA.bridgeHealth;
   const current = Boolean(h) && h.sig === FA.bridgeSig(settings?.bridgeUrl, settings?.bridgeToken);
-  const dev = current && h.role === "dev";
+  const dev = devRoleCurrent();
   const toggle = $("dev-toggle");
   if (!toggle) return document.body.classList.toggle("dev", false); // friends build: controls removed
   toggle.disabled = !dev;
@@ -3383,6 +3399,7 @@ $("voice-rebuild").addEventListener("click", scheduleVoiceRebuild);
  * wrote themselves (no coach writing on record), it becomes a sample.
  */
 async function autoLearnVoice(a) {
+  if (!voiceAllowed()) return;
   if (!a || settings.voiceAuto === false) return;
   if (!["essay", "project", "other", "homework"].includes(a.type)) return;
   const meta = await FA.store.getMeta();

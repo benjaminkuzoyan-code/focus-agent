@@ -498,7 +498,10 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   $("done-close").click();
   check("settings: connect my school + debug info present", Boolean($("connect-portal-btn") && $("debug-btn")));
 
-  // Writing voice: samples → stats profile → available to writing prompts
+  // Writing voice: samples → stats profile → available to writing prompts.
+  // Voice is developer-only, so these checks run under a re-granted dev role (like the dev block above).
+  const voiceSettings = await window.FA.store.getSettings();
+  window.FA.bridgeHealth = { ok: true, role: "dev", sig: window.FA.bridgeSig(voiceSettings.bridgeUrl, voiceSettings.bridgeToken) };
   check("voice section present", Boolean($("voice-list") && $("voice-import-guide") && $("voice-auto-toggle")));
   const sample = "I finished the code, and it passed all tests. Although the bug was tricky, I managed to fix it; the missing dependency had hidden in a config file nobody read. When the tests failed, I investigated the issue, and I discovered the cause within an hour. Therefore the fix was small, but the lesson was not. Moreover, the experience taught me to read the config first. I now check dependencies before I write a single line, and I keep notes so the next person does not repeat my mistake. Consequently my debugging time dropped by half over the semester.";
   const added = await window.eval(`FA.voice.addSample({ title: "Debugging essay", text: ${JSON.stringify(sample)}, source: "paste" })`);
@@ -512,6 +515,12 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   await window.eval("renderVoice()");
   await sleep(100);
   check("voice chip rendered in settings", window.document.querySelectorAll("#voice-list .file-chip").length === 1);
+  // Without a dev role the same calls do nothing, and the stored sample stays put.
+  window.FA.bridgeHealth = null;
+  const refusedAdd = await window.eval(`FA.voice.addSample({ title: "Another essay", text: ${JSON.stringify(sample + " Also this extra sentence makes it different from the first one so it is not a duplicate.")}, source: "paste" })`);
+  const refusedPkg = await window.eval("FA.voice.forBrain()");
+  check("voice refused without a dev role", refusedAdd === null && refusedPkg === null);
+  check("stored sample kept dormant", (store.voiceSamples || []).length === 1);
 
   // "open the module" actually opens the module
   const r1 = await window.eval("FA.resolveOpens({opens:[], focus:'Reread the module before answering', gather:['Unit 1 Notes']}, {topics:[{name:'Unit 1 Notes', url:'u1', published:'2026-09-01'},{name:'Syllabus', url:'u0', published:'2026-08-20'}], links:[{text:'Reading packet', url:'l0'}], description:''})");
