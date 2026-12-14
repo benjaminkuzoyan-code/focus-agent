@@ -3984,6 +3984,23 @@ async function sendChat(text) {
   offerGoogleFiles($("chat-messages")); // after the render, which clears the message list
 }
 
+/**
+ * The website is a full page, so students get more room to study than the
+ * sidebar has. Reuse a website tab that's already open (any #tab) instead
+ * of stacking duplicates.
+ */
+async function openWebsite() {
+  const url = chrome.runtime.getURL("website/index.html");
+  const tabs = await chrome.tabs.query({});
+  const open = tabs.find((t) => typeof t.url === "string" && t.url.startsWith(url));
+  if (open) {
+    await chrome.tabs.update(open.id, { active: true });
+    await chrome.windows.update(open.windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url });
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * Wiring
  * ------------------------------------------------------------------ */
@@ -3994,6 +4011,7 @@ $("more-btn").addEventListener("click", async () => {
   } else showView("more");
 });
 $("refresh-btn").addEventListener("click", reloadFromPortal);
+$("website-btn").addEventListener("click", openWebsite);
 
 /* The line under the clock opens the sitting-length chips (5 · 10 · … 25). */
 $("work-chunk").addEventListener("click", () => {
