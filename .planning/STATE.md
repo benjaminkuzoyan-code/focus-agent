@@ -5,10 +5,10 @@ current_phase: 1
 current_phase_name: Stable Extension ID + OAuth Hardening
 status: paused
 stopped_at: User paused at 01-04 Task 2 — owner OAuth acceptance pending
-last_updated: "2026-12-14T20:01:01.106Z"
+last_updated: "2026-12-14T20:15:46.009Z"
 last_activity: 2026-12-14
 last_activity_desc: Implementation, review and both release packages verified; owner OAuth acceptance pending
-state_head: e76a89fcb8bd94fe457195a4f8004a4e565508f6
+state_head: bf5c03e7c03fad999946c2460252a90018cf705e
 progress:
   total_phases: 6
   completed_phases: 0
@@ -31,7 +31,7 @@ Phase: 1 (Stable Extension ID + OAuth Hardening) — AWAITING LIVE ACCEPTANCE
 Next up after Phase 1: Phase 1.5 (Fly.io Coach Hosting + Pilot Smoke Test) — roadmapped, not yet discussed/planned
 Plan: 4 of 4
 Status: Paused by user; 3/4 plans complete; 01-04 Task 2 awaits owner evidence
-Last activity: 2026-12-14 - Completed quick task 261214-ggg: Fix friends-build boot crash in the 0.9.0 side panel
+Last activity: 2026-12-14 - Completed quick task 261214-gp2: Get UI smoke tests green and into the npm test gate
 
 Phase 1 progress: 3/4 plans complete; final plan 1/2 tasks complete. Milestone phases complete: 0/6.
 
@@ -116,6 +116,7 @@ Recent decisions affecting current work:
 | 261214-c1o | typed practice test and quiz me requests open the real study tools, and both chips show on every assignment | 2026-12-14 | 62aa0d7 | [261214-c1o-typed-practice-test-and-quiz-me-requests](./quick/261214-c1o-typed-practice-test-and-quiz-me-requests/) |
 | 261214-ck8 | only call work missing, late or overdue when Blackbaud flags it | 2026-12-14 | 89602ef | [261214-ck8-only-call-work-missing-late-or-overdue-w](./quick/261214-ck8-only-call-work-missing-late-or-overdue-w/) |
 | 261214-ggg | Fix friends-build boot crash in the 0.9.0 side panel | 2026-12-14 | e76a89f | [261214-ggg-fix-friends-build-boot-crash-in-the-0-9-](./quick/261214-ggg-fix-friends-build-boot-crash-in-the-0-9-/) |
+| 261214-gp2 | Get UI smoke tests green and into the npm test gate (paper-mode clock fix) | 2026-12-14 | bf5c03e | [261214-gp2-get-ui-smoke-tests-green-and-into-the-np](./quick/261214-gp2-get-ui-smoke-tests-green-and-into-the-np/) |
 
 ## Deferred Items
 
