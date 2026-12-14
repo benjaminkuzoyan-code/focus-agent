@@ -1821,6 +1821,14 @@ async function readOpenDoc(assignment = null) {
   return { doc: null, note: "" };
 }
 
+// Both chats build coach context the same way: the class(es) the question is
+// about, finished work included, so "pull up my precalc assignments" works.
+async function chatBrain(messages, focus = null) {
+  // meta only decides the "done here" status, so a storage error must not break chat.
+  const meta = await FA.store.getMeta().catch(() => ({}));
+  return FA.chatContextForBrain(snapshot, { assignments, ranked, messages, focus, meta });
+}
+
 async function sendWork(text) {
   if (!current) return;
   const msg = (text ?? $("work-input").value).trim();
@@ -1852,7 +1860,7 @@ async function sendWork(text) {
 
   const context = {
     ranked,
-    brain: snapshot ? FA.snapshotForBrain(snapshot, { maxAssignments: 0 }) : null,
+    brain: await chatBrain(current.thread, current.assignment),
     mode: settings.mode || "tutor",
     doc,
     docNote: note,
@@ -3863,7 +3871,7 @@ async function sendChat(text) {
   const googleConnected = await FA.google.isConnected().catch(() => false);
   const context = {
     ranked,
-    brain: snapshot ? FA.snapshotForBrain(snapshot, { maxAssignments: 0 }) : null,
+    brain: await chatBrain(chatHistory),
     mode: settings.mode || "tutor",
     devMode: Boolean(settings.devMode),
     googleConnected,

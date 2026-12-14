@@ -285,7 +285,7 @@ const sizeOf = (ctx) => Buffer.byteLength(JSON.stringify(ctx), "utf8");
 
     // Realistic: a ~150-item year, ~300-char descriptions.
     const yearClasses = [PRECALC, ...OTHER_CLASSES.map((c) => c.course), "Studio Art"];
-    const yearItems = makeYear(yearClasses, 30, 300);
+    const yearItems = makeYear(yearClasses, 25, 300);
     const yearSnap = snapshotFrom(yearItems, yearClasses);
     const yearRanked = yearItems.filter((a) => !a.finished && a.course !== PRECALC).slice(0, 8);
     const year = FA.chatContextForBrain(yearSnap, { assignments: yearItems, ranked: yearRanked, messages: PRECALC_QUESTION });
