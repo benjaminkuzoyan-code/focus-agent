@@ -393,7 +393,7 @@
   async function openSaved(guideId) {
     let g = null;
     try {
-      g = await site.store.get(guideId);
+      g = await site.store.getListed(guideId);
     } catch (err) {
       state.notice = err && err.code === "damaged" ? { kind: "damaged", guideId } : { kind: "error", text: SG().errorMessage(err), job: null };
       draw();

@@ -1004,6 +1004,20 @@ async function openStudy(t, id) {
     u.close();
   });
 
+  await test("round 4: the saved list's Open refuses a record the index no longer lists", async () => {
+    const gA = seededGuide({ guideId: "g-list", assignmentId: A.id, assignmentTitle: A.title, createdAt: 3000, title: "Listed guide" });
+    const t = await boot({ seed: withGuides(baseSeed(), [gA]) });
+    await openStudy(t, A.id);
+    await waitFor(() => t.$('.open-guide[data-id="g-list"]'));
+    // Index entry gone, record still on disk, and no change event reaches this tab.
+    delete t.harness.store["fa-guides-index"]["g-list"];
+    check("the record is still on disk", !!t.harness.store["fa-guide:g-list"]);
+    t.click('.open-guide[data-id="g-list"]');
+    await sleep(40);
+    check("saved-list Open does not show an unindexed guide", !t.$("#guide"));
+    t.close();
+  });
+
   await test("round 3, item 5: Open refuses a record the index no longer lists", async () => {
     const t = await readyWhileOnB();
     const key = t.guideKeys()[0];

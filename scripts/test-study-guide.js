@@ -271,6 +271,9 @@ function rejects(fn, code) {
       "kid@district.us(cc mom)": "[email](cc mom)",
       "first.last@sample.xn--p1ai(home)": "[email](home)",
       "w = x@self.weight_t": "w = [email]_t",
+      // Round 4: k12 is a listed TLD, so it must count even though it has digits.
+      "teacher@school.k12": "[email]",
+      "teacher@school.k12(office)": "[email](office)",
     };
     const wrong = Object.entries(emails).filter(([s, want]) => red(s) !== want);
     check("real addresses are still redacted (with punctuation around them)", wrong.length === 0, wrong.map(([s]) => `${s} -> ${red(s)}`).join(" | "));
@@ -857,6 +860,59 @@ function rejects(fn, code) {
     check("once the cap is hit the save is refused with no-room", codes.includes("no-room") && codes.slice(0, 50).every((c) => c === "saved"), codes.join(","));
     check("a refused save still keeps the 3 newest saved guides", Object.keys(indexOf(storage)).length === 3 && (await liveIds(store, storage)) === ids(storage), ids(storage));
     check("stored bytes stay within the budget", storedBytes(storage) <= 2000000);
+  });
+
+  /* ---- round 4: the leftover cap limits broken cleanup, not eviction size ---- */
+
+  await test("round 4: the cap keeps the 3 newest and recovers once cleanup works", async () => {
+    const flag = { fail: true };
+    const storage = fakeStorage({ failRemove: () => flag.fail });
+    const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
+    const codes = [];
+    for (let t = 1; t <= 60; t++) codes.push(await saveCode(store, guideFor("A", t)));
+    const firstRefused = codes.indexOf("no-room") + 1;
+    check("saves are refused once 50 leftovers can't be removed", firstRefused === 54, codes.join(","));
+    check("the refused save keeps exactly the 3 newest saved guides", ids(storage) === "guide-A-51,guide-A-52,guide-A-53", ids(storage));
+    flag.fail = false;
+    check("once cleanup works again the next save goes through", (await saveCode(store, guideFor("A", 61))) === "saved");
+    check("and the leftovers are gone", nullKeys(storage).length === 0, String(nullKeys(storage).length));
+    check("the 3 newest are kept after recovery", ids(storage) === "guide-A-52,guide-A-53,guide-A-61", ids(storage));
+  });
+
+  await test("round 4: Delete can't pile up leftovers past the cap", async () => {
+    const storage = fakeStorage({ failRemove: () => true });
+    const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
+    const codes = [];
+    for (let t = 1; t <= 66; t++) {
+      const g = guideFor("B", t);
+      const c = await saveCode(store, g);
+      codes.push(c);
+      if (c === "saved") await store.remove(g.guideId);
+    }
+    const nulls = nullKeys(storage).length;
+    check("save/delete cycles stop adding leftovers at the cap", nulls <= SG().LIMITS.maxPlaceholders, `${nulls} leftovers`);
+    check("saves are refused once the cap is hit", codes.includes("no-room"), codes.join(","));
+    check("stored bytes stay within the budget", storedBytes(storage) <= 2000000);
+  });
+
+  await test("round 4: a large eviction batch on healthy storage is allowed", async () => {
+    const storage = fakeStorage();
+    const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
+    // 60 guides for 60 assignments, then one guide big enough to need many evictions.
+    for (let t = 1; t <= 60; t++) await store.save(guideFor("C" + t, t));
+    const before = Object.keys(indexOf(storage)).length;
+    const big = guideFor("BIG", 1000);
+    // Sized so it fits only once every other guide is down to a 4-byte tombstone.
+    const target = SG().LIMITS.budgetBytes - before * 4 - 200;
+    big.padding = "";
+    big.padding = "x".repeat(target - Buffer.byteLength(JSON.stringify(big)));
+    const room = SG().LIMITS.budgetBytes - storedBytes(storage);
+    check("setup: the big guide can't fit without evicting many", Buffer.byteLength(JSON.stringify(big)) > room && before > 51, `${before} guides, room ${room}`);
+    const code = await saveCode(store, big);
+    const evicted = before - (Object.keys(indexOf(storage)).length - 1);
+    check("the save goes through", code === "saved", code);
+    check("it evicted more than the leftover cap", evicted > SG().LIMITS.maxPlaceholders, `${evicted} evicted`);
+    check("no leftovers remain on healthy storage", nullKeys(storage).length === 0);
   });
 
   await test("round 3, item 3: a deleted guide stays deleted through recovery", async () => {
