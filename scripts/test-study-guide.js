@@ -1,0 +1,474 @@
+/**
+ * scripts/test-study-guide.js - Tests for lib/study-guide.js (building a
+ * studyGuide request from a student's saved files, checking the coach's
+ * reply, saving guides) and ClaudeCoach.studyGuide in lib/ai.js. Plain node,
+ * no dependencies; fetch and chrome are stubbed, nothing touches a network.
+ * Run: node scripts/test-study-guide.js
+ *
+ * Optional server contract check: set FA_LEARNING_PY to a copy of the
+ * server's bridge/learning.py (and FA_PYTHON to a python 3.10+ binary when
+ * the system python is older) to run the request and fixtures through the
+ * real build_study_guide and _validate_study_guide.
+ */
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const nodeCrypto = require("node:crypto");
+const { spawnSync } = require("child_process");
+
+globalThis.FA = {};
+// ClaudeCoach reads its bridge settings from chrome.storage and posts with fetch.
+globalThis.chrome = {
+  storage: { local: { get: async () => ({ settings: { bridgeUrl: "https://coach.example.test", bridgeToken: "test-code" } }) } },
+};
+let fetchImpl = async () => { throw new Error("fetch not stubbed"); };
+const posted = [];
+globalThis.fetch = async (url, init) => {
+  posted.push({ url, body: init && init.body ? JSON.parse(init.body) : null });
+  return fetchImpl(url, init);
+};
+for (const file of [["adapters", "schema.js"], ["lib", "priority.js"], ["lib", "study-guide.js"], ["lib", "ai.js"]]) {
+  try {
+    require(path.join(__dirname, "..", ...file));
+  } catch (e) {
+    console.log(`  FAIL  load ${file.join("/")}  -- ${e.message}`);
+  }
+}
+
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push([name, !!ok]);
+  console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}${ok || !detail ? "" : "  -- " + detail}`);
+};
+const SG = () => globalThis.FA.studyGuide;
+const keys = (o) => Object.keys(o || {}).sort().join(",");
+const cp = (s) => Array.from(s).length;
+const subtle = globalThis.crypto.subtle;
+let idSeq = 0;
+const newId = (prefix) => `${prefix}-test-${++idSeq}`;
+
+async function test(name, fn) {
+  try {
+    await fn();
+  } catch (e) {
+    check(name, false, e && e.stack ? e.stack.split("\n").slice(0, 3).join(" | ") : String(e));
+  }
+}
+
+/* ---------------------------- fixtures ---------------------------- */
+
+const STUDENT_NAME = "Jordan Testwell";
+const TEACHER_EMAIL = "ada.teacherson@lakeview.example.test";
+const PORTAL_URL = "https://lakeview.myschoolapp.com/app/student#assignmentdetail/9001";
+const FILE_URL = "https://drive.google.com/file/d/FAKEDRIVEID/view";
+const RAW_ID = "900417";
+
+const EMOJI_TEXT = "😀 Cells make ATP in the mitochondria. ATP stores energy for the cell to use later.";
+const assignment = {
+  id: `blackbaud-${RAW_ID}`,
+  title: "Read chapter 3: cell energy",
+  course: "Biology Honors",
+  type: "reading",
+  dueDate: new Date(Date.now() + 86400000).toISOString(),
+  url: PORTAL_URL,
+  raw: { student: STUDENT_NAME, teacherEmail: TEACHER_EMAIL, assignment_id: RAW_ID },
+};
+const files = [
+  { id: "file-1", kind: "pdf", title: "Chapter 3 notes.pdf", url: FILE_URL, text: "   " + EMOJI_TEXT, chars: 90, addedAt: 1 },
+  { id: "file 2/x", kind: "doc", title: "Worksheet", url: FILE_URL, text: "Glycolysis splits glucose into two pyruvate molecules.", chars: 55, addedAt: 2 },
+];
+
+function goodResult(sources) {
+  const s = sources[0];
+  const ref = { sourceId: s.sourceId, version: s.version, page: null, start: s.start + 2, end: s.start + 12 };
+  return {
+    title: "Cell energy",
+    objectives: ["Explain what ATP does"],
+    concepts: [
+      {
+        id: "c1",
+        title: "ATP",
+        explanation: "ATP is how cells store energy. 😀",
+        workedExample: "Hypothetical: a phone battery stores charge for later.",
+        recallQuestions: [{ question: "Where is ATP made?", answer: "In the mitochondria.", refs: [ref] }],
+        refs: [ref],
+        targetIds: [],
+      },
+    ],
+    coverageGaps: ["Photosynthesis"],
+  };
+}
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+function rejects(fn, code) {
+  try {
+    fn();
+    return false;
+  } catch (e) {
+    return code ? e.code === code : true;
+  }
+}
+
+/* ------------------------------ cases ------------------------------ */
+
+(async () => {
+  await test("module loads", () => {
+    check("FA.studyGuide is defined", !!SG());
+    check("LIMITS match the plan", SG().LIMITS.maxSources === 8 && SG().LIMITS.maxTotalChars === 12000 && SG().LIMITS.perAssignment === 3 && SG().LIMITS.budgetBytes === 2000000);
+    check("DEFAULT_PREFERENCES practiceFirst on", keys(SG().DEFAULT_PREFERENCES) === "detail,format,freeText,practiceFirst" && SG().DEFAULT_PREFERENCES.practiceFirst === true);
+  });
+
+  await test("usableFiles", () => {
+    const list = [
+      { id: "a", title: "A", text: "one" },
+      { id: "b", title: "B", text: "two", error: "couldn't read" },
+      { id: "c", title: "C", text: "three", loading: true },
+      { id: "d", title: "D", text: "   \n\t" },
+      { id: "e", title: "E", text: "five" },
+    ];
+    const out = SG().usableFiles(list).map((f) => f.id).join(",");
+    check("usableFiles drops error, loading and blank files, keeps order", out === "a,e", out);
+    check("usableFiles tolerates junk", SG().usableFiles(null).length === 0 && SG().usableFiles([null, 3]).length === 0);
+  });
+
+  await test("planSources", () => {
+    const big = [
+      { id: "x", title: "X", text: "a".repeat(20000) },
+      { id: "y", title: "Y", text: "b".repeat(1000) },
+      { id: "z", title: "Z", text: "c".repeat(5000) },
+    ];
+    const plan = SG().planSources(big, {});
+    const sizes = plan.map((p) => cp(p.text)).join("/");
+    check("fair split 20000/1000/5000 gives 6000/1000/5000", sizes === "6000/1000/5000", sizes);
+    check("fair split totals exactly 12000", plan.reduce((n, p) => n + cp(p.text), 0) === 12000);
+    const nine = Array.from({ length: 9 }, (_, i) => ({ id: `n${i}`, title: `N${i}`, text: `file ${i} text` }));
+    const p9 = SG().planSources(nine, {});
+    check("more than 8 files sends only the first 8", p9.length === 8 && p9[7].file.id === "n7");
+    const lead = SG().planSources([{ id: "w", title: "W", text: "  \n  hello" }], {});
+    check("leading whitespace is skipped (start = its code points)", lead[0].start === 5 && lead[0].text === "hello" && lead[0].end === 10, JSON.stringify(lead[0]));
+    const emoji = SG().planSources([{ id: "e", title: "E", text: "😀😀abc" }], { maxTotal: 3 });
+    check("astral emoji counts as one code point", emoji[0].text === "😀😀a" && emoji[0].end - emoji[0].start === 3, JSON.stringify(emoji[0]));
+    const lone = SG().planSources([{ id: "l", title: "L", text: "ab\uD800cd" }], {});
+    check("lone surrogate becomes U+FFFD before slicing", lone[0].text === "ab�cd" && lone[0].end === 5, JSON.stringify(lone[0].text));
+    const every = [...plan, ...p9, ...lead, ...emoji, ...lone].every((p) => p.end - p.start === cp(p.text));
+    check("every planned source has end - start equal to its code points", every);
+  });
+
+  await test("wireIds", () => {
+    const ids = SG().wireIds([{ id: "file 2/x" }, { id: "" }, { id: "file2x" }, { id: "ok_id.1-2" }, { id: "x".repeat(200) }, {}]);
+    check("strips characters outside [A-Za-z0-9_.-]", ids[0] === "file2x", ids[0]);
+    check("blank id falls back to f<index>", ids[1] === "f2", ids[1]);
+    check("duplicate id falls back to f<index>", ids[2] === "f3", ids[2]);
+    check("valid id kept", ids[3] === "ok_id.1-2");
+    check("id capped at 128", ids[4].length === 128);
+    check("ids are unique and wire-safe", new Set(ids).size === ids.length && ids.every((i) => /^[\w.-]{1,128}$/.test(i)), ids.join(","));
+  });
+
+  await test("sourceVersion", async () => {
+    const text = "Cells 😀 make ATP";
+    const want = nodeCrypto.createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex").slice(0, 16);
+    const got = await SG().sourceVersion(text, subtle);
+    check("sourceVersion = first 16 hex of SHA-256 of the UTF-8 excerpt", got === want, `${got} vs ${want}`);
+  });
+
+  await test("school year and scope", () => {
+    const y = SG().schoolYearLabel;
+    check("2026-12-14 is 2026-2027", y(new Date(2026, 11, 14).getTime()) === "2026-2027");
+    check("2027-03-01 is 2026-2027", y(new Date(2027, 2, 1).getTime()) === "2026-2027");
+    check("2027-08-15 is 2027-2028", y(new Date(2027, 7, 15).getTime()) === "2027-2028");
+    const s = SG().scopeFor({ course: "  Bio\u0007logy\nHonors  " }, new Date(2026, 11, 14).getTime());
+    check("courseRef strips control chars and trims", s.courseRef === "BiologyHonors" && s.schoolYearRef === "2026-2027", JSON.stringify(s));
+    check("blank course falls back to Class", SG().scopeFor({ course: " \t " }, Date.now()).courseRef === "Class");
+    check("courseRef capped at 128 code points", cp(SG().scopeFor({ course: "😀".repeat(300) }, Date.now()).courseRef) === 128);
+  });
+
+  let built = null;
+  await test("buildRequest", async () => {
+    built = await SG().buildRequest({ assignment, files, preferences: undefined, now: () => new Date(2026, 11, 14).getTime(), newId, subtle });
+    const r = built.request;
+    check("top-level keys exact", keys(r) === "inputRevision,learningContext,payload,requestId,schemaVersion", keys(r));
+    check("learningContext keys exact", keys(r.learningContext) === "preferences,scope,sources", keys(r.learningContext));
+    check("preferences keys exact and default", keys(r.learningContext.preferences) === "detail,format,freeText,practiceFirst" && r.learningContext.preferences.format === "conciseText" && r.learningContext.preferences.practiceFirst === true);
+    check("scope keys exact", keys(r.learningContext.scope) === "courseRef,schoolYearRef" && r.learningContext.scope.courseRef === "Biology Honors" && r.learningContext.scope.schoolYearRef === "2026-2027");
+    check("payload keys exact", keys(r.payload) === "acceptedTargetIds,sourceIds,topic", keys(r.payload));
+    check("each source has exactly the wire keys", r.learningContext.sources.every((s) => keys(s) === "end,page,sourceId,start,text,version"));
+    check("payload.sourceIds equals source ids in order", JSON.stringify(r.payload.sourceIds) === JSON.stringify(r.learningContext.sources.map((s) => s.sourceId)) && r.payload.sourceIds.join(",") === "file-1,file2x", r.payload.sourceIds.join(","));
+    check("acceptedTargetIds is []", Array.isArray(r.payload.acceptedTargetIds) && r.payload.acceptedTargetIds.length === 0);
+    check("schemaVersion 1, inputRevision 1", r.schemaVersion === 1 && r.inputRevision === 1);
+    check("requestId is wire-safe", /^[\w.-]{1,128}$/.test(r.requestId), r.requestId);
+    check("topic is the assignment title", r.payload.topic === assignment.title);
+    check("page is null and start skips leading whitespace", r.learningContext.sources[0].page === null && r.learningContext.sources[0].start === 3);
+    check("names map sourceId to file title", built.names["file-1"] === "Chapter 3 notes.pdf" && built.names.file2x === "Worksheet");
+    const long = await SG().buildRequest({ assignment: { ...assignment, title: "😀".repeat(250) }, files, now: Date.now(), newId, subtle });
+    check("topic cut to 200 code points", cp(long.request.payload.topic) === 200);
+    const json = JSON.stringify(r);
+    const leaked = [STUDENT_NAME, TEACHER_EMAIL, PORTAL_URL, FILE_URL, RAW_ID, assignment.id, "assignmentdetail", "drive.google.com"].filter((x) => json.includes(x));
+    check("privacy: no name, email, portal URL, file URL, raw id or assignment id", leaked.length === 0, leaked.join(" | "));
+    let code = "";
+    try {
+      await SG().buildRequest({ assignment, files: [{ id: "a", title: "A", text: "  " }], now: Date.now(), newId, subtle });
+    } catch (e) {
+      code = e.code;
+    }
+    check("no usable files throws code no-files", code === "no-files", code);
+    const picked = await SG().buildRequest({ assignment, files, selectedIds: ["file 2/x"], now: Date.now(), newId, subtle });
+    check("selectedIds limits the sources", picked.request.learningContext.sources.length === 1 && picked.request.payload.sourceIds[0] === "file2x");
+  });
+
+  const sources = built ? built.request.learningContext.sources : [];
+  await test("validateResult", () => {
+    const good = goodResult(sources);
+    check("accepts a good result (emoji source)", !rejects(() => SG().validateResult(clone(good), sources)));
+    const bad = {
+      "an extra key": (r) => { r.extra = 1; },
+      "a missing key": (r) => { delete r.coverageGaps; },
+      "a ref past the source end": (r) => { r.concepts[0].refs[0].end = sources[0].end + 1; },
+      "a ref with the wrong version": (r) => { r.concepts[0].refs[0].version = "0000000000000000"; },
+      "a ref to an unknown source": (r) => { r.concepts[0].recallQuestions[0].refs[0].sourceId = "nope"; },
+      "4 recall questions": (r) => { const q = r.concepts[0].recallQuestions[0]; r.concepts[0].recallQuestions = [q, q, q, q]; },
+      "duplicate concept ids": (r) => { r.concepts.push(clone(r.concepts[0])); },
+      "non-empty targetIds": (r) => { r.concepts[0].targetIds = ["t1"]; },
+      "a 201-code-point title": (r) => { r.title = "😀".repeat(201); },
+      "a blank objective": (r) => { r.objectives = ["   "]; },
+      "true used as an integer": (r) => { r.concepts[0].refs[0].start = true; },
+    };
+    for (const [name, mutate] of Object.entries(bad)) {
+      const r = clone(good);
+      mutate(r);
+      check(`rejects ${name}`, rejects(() => SG().validateResult(r, sources), "invalid"));
+    }
+    check("a 200-code-point emoji title is fine", !rejects(() => SG().validateResult({ ...clone(good), title: "😀".repeat(200) }, sources)));
+  });
+
+  await test("checkReply", () => {
+    const r = built.request;
+    const good = goodResult(sources);
+    check("rejects a requestId that does not echo", rejects(() => SG().checkReply({ requestId: "other", inputRevision: 1, result: good }, r), "mismatch"));
+    check("rejects an inputRevision that does not echo", rejects(() => SG().checkReply({ requestId: r.requestId, inputRevision: 2, result: good }, r), "mismatch"));
+    check("rejects a missing result", rejects(() => SG().checkReply({ requestId: r.requestId, inputRevision: 1 }, r), "invalid"));
+    check("rejects a non-object reply", rejects(() => SG().checkReply(null, r)));
+    const ok = SG().checkReply({ requestId: r.requestId, inputRevision: 1, result: clone(good) }, r);
+    check("returns the result when valid", ok && ok.title === "Cell energy");
+  });
+
+  await test("resolveRef", () => {
+    const s = sources[0];
+    const got = SG().resolveRef({ sourceId: s.sourceId, version: s.version, page: null, start: s.start, end: s.start + 6 }, sources);
+    check("slices by code point relative to source.start", got === "😀 Cell", JSON.stringify(got));
+    check("unknown source gives null", SG().resolveRef({ sourceId: "nope", version: s.version, page: null, start: 0, end: 1 }, sources) === null);
+  });
+
+  /* --------------------------- guide store --------------------------- */
+
+  function fakeStorage({ failSet } = {}) {
+    const data = {};
+    const log = [];
+    return {
+      data,
+      log,
+      async get(k) {
+        if (typeof k === "string") return k in data ? { [k]: clone(data[k]) } : {};
+        if (Array.isArray(k)) return Object.fromEntries(k.filter((x) => x in data).map((x) => [x, clone(data[x])]));
+        return clone(data);
+      },
+      async set(obj) {
+        log.push(["set", Object.keys(obj).sort()]);
+        if (failSet && failSet(obj)) throw new Error("QUOTA_BYTES quota exceeded");
+        await null;
+        for (const [k, v] of Object.entries(obj)) data[k] = clone(v);
+      },
+      async remove(k) {
+        const list = Array.isArray(k) ? k : [k];
+        log.push(["remove", list.slice().sort()]);
+        for (const x of list) delete data[x];
+      },
+    };
+  }
+  function fakeLocks() {
+    const names = [];
+    let chain = Promise.resolve();
+    return {
+      names,
+      request(name, fn) {
+        names.push(name);
+        const run = chain.then(() => fn({ name }));
+        chain = run.catch(() => {});
+        return run;
+      },
+    };
+  }
+  function guideFor(assignmentId, createdAt, extra = {}) {
+    const result = goodResult(sources);
+    return SG().makeGuide({
+      request: built.request,
+      names: built.names,
+      result,
+      assignment: { id: assignmentId, title: `Title ${assignmentId}`, course: "Biology Honors" },
+      guideId: `guide-${assignmentId}-${createdAt}`,
+      now: createdAt,
+      ...extra,
+    });
+  }
+
+  await test("makeGuide", () => {
+    const g = guideFor("A", 1000);
+    check("guide record keys", keys(g) === "assignmentId,assignmentTitle,course,createdAt,guideId,preferences,requestId,result,revision,schemaVersion,scope,sourceNames,sources,topic", keys(g));
+    check("guide copies identity from the request", g.requestId === built.request.requestId && g.revision === 1 && g.schemaVersion === 1 && g.topic === built.request.payload.topic);
+    check("guide keeps the exact wire sources", JSON.stringify(g.sources) === JSON.stringify(built.request.learningContext.sources));
+    check("guide keeps scope and preferences", JSON.stringify(g.scope) === JSON.stringify(built.request.learningContext.scope) && JSON.stringify(g.preferences) === JSON.stringify(built.request.learningContext.preferences));
+    check("guide keeps display names separately", g.sourceNames["file-1"] === "Chapter 3 notes.pdf");
+  });
+
+  await test("createStore save/list/get", async () => {
+    const storage = fakeStorage();
+    const locks = fakeLocks();
+    const store = SG().createStore({ storage, locks, now: () => 5 });
+    const g = guideFor("A", 1000);
+    const out = await store.save(g);
+    const want = Buffer.byteLength(JSON.stringify(g), "utf8");
+    check("save writes guide and index in ONE set call", storage.log.length === 1 && storage.log[0][1].join(",") === `fa-guide:${g.guideId},fa-guides-index`, JSON.stringify(storage.log));
+    check("save runs inside the fa-guides lock", locks.names.length === 1 && locks.names[0] === "fa-guides");
+    const entry = storage.data["fa-guides-index"][g.guideId];
+    check("index entry has exactly the listed keys", keys(entry) === "assignmentId,assignmentTitle,bytes,course,createdAt,title", keys(entry));
+    check("index entry values", entry.assignmentId === "A" && entry.assignmentTitle === "Title A" && entry.title === "Cell energy" && entry.createdAt === 1000);
+    check("bytes is the UTF-8 length of the stored JSON", entry.bytes === want && out.bytes === want, `${entry.bytes} vs ${want}`);
+    await store.save(guideFor("B", 3000));
+    await store.save(guideFor("C", 2000));
+    const list = await store.list();
+    check("list is newest first with guideId", list.map((e) => e.assignmentId).join("") === "BCA" && list[0].guideId === "guide-B-3000", list.map((e) => e.guideId).join(","));
+    const got = await store.get(g.guideId);
+    check("get returns the stored record", got && got.guideId === g.guideId && got.result.title === "Cell energy");
+    check("get of a missing guide is null", (await store.get("guide-nope")) === null);
+    storage.data["fa-guide:broken"] = { guideId: "broken" };
+    check("get of a malformed record is null", (await store.get("broken")) === null);
+  });
+
+  await test("concurrent saves both land", async () => {
+    const storage = fakeStorage();
+    const store = SG().createStore({ storage, locks: fakeLocks(), now: () => 5 });
+    await Promise.all([store.save(guideFor("A", 1)), store.save(guideFor("B", 2))]);
+    const idx = storage.data["fa-guides-index"];
+    check("two concurrent saves through a FIFO lock both land in the index", idx && Object.keys(idx).length === 2);
+  });
+
+  await test("store without locks fails closed", async () => {
+    const storage = fakeStorage();
+    const store = SG().createStore({ storage, locks: undefined, now: () => 5 });
+    let threw = false;
+    try {
+      await store.save(guideFor("A", 1));
+    } catch {
+      threw = true;
+    }
+    check("save without navigator.locks throws and writes nothing", threw && storage.log.length === 0);
+  });
+
+  await test("errorMessage basics", () => {
+    const m = SG().errorMessage;
+    const abort = new Error("This operation was aborted");
+    abort.name = "AbortError";
+    check("abort: took too long", m(abort) === "The coach took too long. Try again.");
+    check("auth: coach code", m(new Error("authentication required")) === "Your coach code didn't work. Check it in the sidebar (⚙ → coach server).");
+    check("TypeError: couldn't reach", m(new TypeError("Failed to fetch")) === "Couldn't reach the coach. Check your internet and try again.");
+    const inv = new Error("bad");
+    inv.code = "invalid";
+    const mis = new Error("bad");
+    mis.code = "mismatch";
+    check("invalid/mismatch: couldn't use", m(inv) === "The coach sent back a guide we couldn't use. Try again." && m(mis) === m(inv));
+    const server = "Selected material is too large. Narrow the sources and try again.";
+    check("short server sentence shown as-is", m(new Error(server)) === server);
+    check("anything else: generic", m(new Error("x".repeat(300))) === "Something went wrong. Try again." && m(null) === "Something went wrong. Try again.");
+  });
+
+  /* ---------------------- ClaudeCoach.studyGuide ---------------------- */
+
+  const realSetTimeout = globalThis.setTimeout;
+  const delays = [];
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    delays.push(ms);
+    return realSetTimeout(fn, ms, ...rest);
+  };
+  const envelope = (req, result, over = {}) => ({ ok: true, result: { requestId: req.requestId, inputRevision: req.inputRevision, result, ...over } });
+  const reply = (body) => async () => ({ json: async () => body });
+
+  await test("ClaudeCoach.studyGuide", async () => {
+    const coach = new globalThis.FA.ClaudeCoach();
+    const req = built.request;
+    posted.length = 0;
+    delays.length = 0;
+    fetchImpl = reply(envelope(req, goodResult(sources)));
+    const result = await coach.studyGuide(req);
+    check("posts method studyGuide with the request verbatim", posted.length === 1 && posted[0].url === "https://coach.example.test/coach" && posted[0].body.method === "studyGuide" && JSON.stringify(posted[0].body.payload) === JSON.stringify(req));
+    check("waits up to 90 s", delays.includes(90000), delays.join(","));
+    check("returns the validated result", result && result.title === "Cell energy");
+
+    const outcomes = [];
+    const cases = {
+      "an {error} body rejects with that sentence": [reply({ error: "Selected material is too large. Narrow the sources and try again." }), (e) => e.message === "Selected material is too large. Narrow the sources and try again."],
+      "an echo mismatch rejects": [reply(envelope(req, goodResult(sources), { requestId: "someone-else" })), (e) => e.code === "mismatch"],
+      "an invalid result rejects": [reply(envelope(req, { ...goodResult(sources), extra: true })), (e) => e.code === "invalid"],
+      "a fetch rejection rejects": [async () => { throw new TypeError("Failed to fetch"); }, (e) => e instanceof TypeError || e.name === "TypeError"],
+    };
+    for (const [name, [impl, ok]] of Object.entries(cases)) {
+      fetchImpl = impl;
+      let value = "resolved";
+      try {
+        value = await coach.studyGuide(req);
+      } catch (e) {
+        value = e;
+      }
+      outcomes.push(value);
+      check(name, value instanceof Error && ok(value), value instanceof Error ? value.message : "resolved to " + JSON.stringify(value).slice(0, 80));
+    }
+    check("no failure ever resolves to a guide", outcomes.every((v) => v instanceof Error));
+  });
+
+  await test("MockCoach.studyGuide refuses", async () => {
+    let code = "";
+    try {
+      await new globalThis.FA.MockCoach().studyGuide(built.request);
+    } catch (e) {
+      code = e.code;
+    }
+    check("MockCoach.studyGuide rejects with code no-coach", code === "no-coach", code);
+  });
+  globalThis.setTimeout = realSetTimeout;
+
+  /* ------------------ optional: the real server rules ------------------ */
+
+  const py = process.env.FA_LEARNING_PY;
+  if (!py) {
+    console.log("  SKIP contract (set FA_LEARNING_PY)");
+  } else {
+    await test("server contract", () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fa-contract-"));
+      const outOfRange = clone(goodResult(sources));
+      outOfRange.concepts[0].refs[0].end = sources[0].end + 1;
+      fs.writeFileSync(path.join(dir, "in.json"), JSON.stringify({ request: built.request, good: goodResult(sources), bad: outOfRange }));
+      const script = [
+        "import importlib.util, json, sys",
+        "spec = importlib.util.spec_from_file_location('learning', sys.argv[1])",
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+        "d = json.load(open(sys.argv[2]))",
+        "m.build_study_guide(d['request']); print('build_study_guide: accepted')",
+        "srcs = d['request']['learningContext']['sources']",
+        "m._validate_study_guide(d['good'], srcs, []); print('_validate_study_guide good: accepted')",
+        "try:",
+        "    m._validate_study_guide(d['bad'], srcs, []); print('_validate_study_guide bad: ACCEPTED')",
+        "except ValueError as e:",
+        "    print('_validate_study_guide bad: rejected', e)",
+      ].join("\n");
+      const run = spawnSync(process.env.FA_PYTHON || "python3", ["-I", "-c", script, py, path.join(dir, "in.json")], { encoding: "utf8" });
+      fs.rmSync(dir, { recursive: true, force: true });
+      const out = (run.stdout || "") + (run.stderr || "");
+      console.log(out.trim().split("\n").map((l) => "    contract: " + l).join("\n"));
+      check("contract: build_study_guide accepts buildRequest output", /build_study_guide: accepted/.test(out));
+      check("contract: _validate_study_guide accepts the good fixture", /good: accepted/.test(out));
+      check("contract: _validate_study_guide rejects the out-of-range ref", /bad: rejected/.test(out));
+    });
+  }
+
+  const failed = results.filter(([, ok]) => !ok).length;
+  console.log(`\n${results.length - failed}/${results.length} passed`);
+  process.exit(failed ? 1 : 0);
+})();
