@@ -5,10 +5,10 @@ current_phase: 1
 current_phase_name: Stable Extension ID + OAuth Hardening
 status: paused
 stopped_at: User paused at 01-04 Task 2 — owner OAuth acceptance pending
-last_updated: "2026-12-14T16:51:51.630Z"
-last_activity: 2026-12-13
+last_updated: "2026-12-14T17:12:46.824Z"
+last_activity: 2026-12-14
 last_activity_desc: Implementation, review and both release packages verified; owner OAuth acceptance pending
-state_head: 62aa0d74d7e58d587457452963ba8fd38d37632c
+state_head: 89602ef3f2f73319b97a09d18e847c1b81cd6d37
 progress:
   total_phases: 6
   completed_phases: 0
@@ -31,7 +31,7 @@ Phase: 1 (Stable Extension ID + OAuth Hardening) — AWAITING LIVE ACCEPTANCE
 Next up after Phase 1: Phase 1.5 (Fly.io Coach Hosting + Pilot Smoke Test) — roadmapped, not yet discussed/planned
 Plan: 4 of 4
 Status: Paused by user; 3/4 plans complete; 01-04 Task 2 awaits owner evidence
-Last activity: 2026-12-14 - Completed quick task 261214-c1o: typed practice test and quiz me requests open the real study tools, and both chips show on every assignment
+Last activity: 2026-12-14 - Completed quick task 261214-ck8: only call work missing, late or overdue when Blackbaud flags it
 
 Phase 1 progress: 3/4 plans complete; final plan 1/2 tasks complete. Milestone phases complete: 0/6.
 
@@ -114,6 +114,7 @@ Recent decisions affecting current work:
 | 261213-uv5 | Record the 2026-12-13 OAuth redirect fix in the runbook and fix the stale redirect comment | 2026-12-13 | cb6a6cc | [261213-uv5-record-the-2026-12-13-oauth-redirect-fix](./quick/261213-uv5-record-the-2026-12-13-oauth-redirect-fix/) |
 | 261213-u6g | Coach chat reads a class's attached files (Google Docs, Drive PDFs, by-eye scans) and sends them to the coach | 2026-12-13 | 69ccbcc | [261213-u6g-coach-chat-reads-attached-coursework-fil](./quick/261213-u6g-coach-chat-reads-attached-coursework-fil/) |
 | 261214-c1o | typed practice test and quiz me requests open the real study tools, and both chips show on every assignment | 2026-12-14 | 62aa0d7 | [261214-c1o-typed-practice-test-and-quiz-me-requests](./quick/261214-c1o-typed-practice-test-and-quiz-me-requests/) |
+| 261214-ck8 | only call work missing, late or overdue when Blackbaud flags it | 2026-12-14 | 89602ef | [261214-ck8-only-call-work-missing-late-or-overdue-w](./quick/261214-ck8-only-call-work-missing-late-or-overdue-w/) |
 
 ## Deferred Items
 
