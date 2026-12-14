@@ -234,6 +234,43 @@ function rejects(fn, code) {
     check("selectedIds limits the sources", picked.request.learningContext.sources.length === 1 && picked.request.payload.sourceIds[0] === "file2x");
   });
 
+  await test("round 2, items 2 and 7: email redaction everywhere, code left alone", async () => {
+    const IDN = "user@bücher.example";
+    const PUNY = "first.last@sample.xn--p1ai";
+    const ASCII = TEACHER_EMAIL;
+    const withAll = { ...assignment, title: `Ask ${IDN} about cell energy`, course: `Biology (${PUNY})` };
+    const fileText = `Write to ${ASCII}, ${IDN} or ${PUNY} with questions. Cells make ATP.`;
+    const r = (await SG().buildRequest({ assignment: withAll, files: [{ id: "m", title: "Mail", text: fileText }], now: Date.now(), newId, subtle })).request;
+    const wire = JSON.stringify(r);
+    const leaked = [ASCII, IDN, PUNY, "bücher", "xn--p1ai", "first.last@"].filter((x) => wire.includes(x));
+    check("no email form leaves in any field (excerpt, topic, course label)", leaked.length === 0, leaked.join(" | "));
+    check("payload.topic is redacted", r.payload.topic === "Ask [email] about cell energy", r.payload.topic);
+    check("scope.courseRef is redacted", r.learningContext.scope.courseRef === "Biology ([email])", r.learningContext.scope.courseRef);
+    check("the excerpt redacts ASCII, internationalized and punycode addresses", r.learningContext.sources[0].text === "Write to [email], [email] or [email] with questions. Cells make ATP.", r.learningContext.sources[0].text);
+    check("a long topic is cut after redaction, still within 200", cp((await SG().buildRequest({ assignment: { ...assignment, title: "x".repeat(195) + " " + IDN }, files, now: Date.now(), newId, subtle })).request.payload.topic) <= 200);
+
+    const red = SG().redactEmails;
+    const kept = ["result=A@np.eye(3)", "A@B.T.dot(x)", "x = A @ B", "torch.matmul(A@B, C)", "print(a@b.c)", "y = A@np.linalg.inv(B)", "w = x@self.weight_t", "z = a@b.T"];
+    const mangled = kept.filter((s) => red(s) !== s);
+    check("code and math with @ are left unchanged", mangled.length === 0, mangled.map((s) => `${s} -> ${red(s)}`).join(" | "));
+    const emails = {
+      "Email ada@x.org.": "Email [email].",
+      "(ada@school.example.org)": "([email])",
+      "mail: Ada.Lovelace+bio@mail.school.example.org, thanks": "mail: [email], thanks",
+      [`see ${IDN}`]: "see [email]",
+      [`see ${PUNY}!`]: "see [email]!",
+      "über@straße.de": "[email]",
+    };
+    const wrong = Object.entries(emails).filter(([s, want]) => red(s) !== want);
+    check("real addresses are still redacted (with punctuation around them)", wrong.length === 0, wrong.map(([s]) => `${s} -> ${red(s)}`).join(" | "));
+    const t0 = Date.now();
+    red("a".repeat(200000) + "@");
+    red("a.".repeat(100000) + "@" + "b.".repeat(50000));
+    red("x@" + "ü".repeat(300000));
+    red(("a@b." + "c".repeat(60)).repeat(5000));
+    check("redaction stays fast on long unbroken text (new pattern)", Date.now() - t0 < 1000, `${Date.now() - t0} ms`);
+  });
+
   const sources = built ? built.request.learningContext.sources : [];
   await test("validateResult", () => {
     const good = goodResult(sources);
