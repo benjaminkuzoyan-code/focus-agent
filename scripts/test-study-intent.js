@@ -11,6 +11,7 @@
  * "test ..." cases cover the practice-test request: the detector, the sendWork routing
  * (panel.js functions sliced out and run in a node vm with recording stubs) and the wiring.
  * "quiz ..." cases cover typed "quiz me" / "drill me", which turns quiz mode on.
+ * "chips" cases are static checks that practice test + quiz me show on every assignment.
  */
 const fs = require("fs");
 const path = require("path");
@@ -259,6 +260,39 @@ defineCase("test wiring", () => {
   const at = html.indexOf("../lib/study-intent.js");
   const panelAt = html.indexOf('src="panel.js"');
   check("panel.html loads ../lib/study-intent.js before panel.js", at > -1 && panelAt > at);
+});
+
+/* ------------------------------- chips ----------------------------- */
+
+/** The class list of the work-chip button with this data-cmd, as an array ([] when missing). */
+function chipClasses(html, cmd) {
+  const m = html.match(new RegExp('<button class="([^"]*)" data-cmd="' + cmd + '"'));
+  return m ? m[1].split(/\s+/) : [];
+}
+
+defineCase("chips markup", () => {
+  const html = readSrc("sidepanel", "panel.html");
+  const quiz = chipClasses(html, "quiz");
+  check("quiz me chip is not secondary or study", quiz.length > 0 && !quiz.includes("secondary") && !quiz.includes("study"), show(quiz));
+  check("quiz me chip has quiz-chip", quiz.includes("quiz-chip"), show(quiz));
+  check("quiz me chip sits before the more button", html.indexOf('data-cmd="quiz"') > -1 && html.indexOf('data-cmd="quiz"') < html.indexOf('data-cmd="more"'));
+  const test = chipClasses(html, "test");
+  check("practice test chip is not secondary and keeps test-chip", test.length > 0 && !test.includes("secondary") && test.includes("test-chip"), show(test));
+  for (const cmd of ["flashcards", "studyplan"]) {
+    const cls = chipClasses(html, cmd);
+    check(`${cmd} chip keeps secondary + study`, cls.includes("secondary") && cls.includes("study"), show(cls));
+  }
+});
+
+defineCase("chips css and toggle", () => {
+  const css = readSrc("sidepanel", "panel.css");
+  const rules = css.split("}").map((r) => r.trim());
+  check("no rule hides test-chip when the body is not studying", !rules.some((r) => r.includes(":not(.studying)") && r.includes("test-chip")));
+  check("body:not(.studying) .study hiding rule is still present", css.includes("body:not(.studying) .study { display: none !important; }"));
+  const purple = rules.find((r) => r.includes("body.studying") && r.includes(".test-chip") && r.includes(".quiz-chip")) || "";
+  check("body.studying rule covers test-chip and quiz-chip with the purple styling", purple.includes("rgba(192, 132, 252, 0.45)") && purple.includes("#d8b4fe"), purple);
+  const panel = readSrc("sidepanel", "panel.js");
+  check("panel.js still toggles body.studying only for type test", /classList\.toggle\("studying",[^)]*type === "test"\)/.test(panel));
 });
 
 /* ----------------------------- runner ----------------------------- */
