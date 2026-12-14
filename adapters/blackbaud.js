@@ -73,6 +73,26 @@
   }
 
   /**
+   * The teacher's per-row flags for one gradebook row. The row's *Total fields
+   * (MissingTotal, LateTotal, ...) are CLASS-WIDE counts repeated on every row,
+   * so reading them flags every row when one item is missing. The real per-row
+   * flags live only in AdditionalInfo, as whole lines ("Late", "Missing", ...)
+   * next to other lines like "Tardy Due" or a teacher's note. A flag is set
+   * only when a whole line equals the flag word. Anything unreadable sets
+   * nothing (fail closed). The text is only compared, never rendered.
+   */
+  function gradeRowFlags(additionalInfo) {
+    const flags = { late: false, missing: false, incomplete: false, exempt: false };
+    if (typeof additionalInfo !== "string" || !additionalInfo.trim()) return flags;
+    const lines = stripHtml(additionalInfo.replace(/<\/?(?:br|div|p|li)\b[^>]*>/gi, "\n")).split("\n");
+    for (const line of lines) {
+      const token = line.trim().toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(flags, token)) flags[token] = true;
+    }
+    return flags;
+  }
+
+  /**
    * Pull the teacher's hyperlinks OUT of the raw HTML before stripHtml
    * destroys them — links in the instructions (docs, readings, videos) are
    * the most setup-relevant data an assignment has. Smart Setup opens them.
@@ -342,12 +362,7 @@
         weight: r.Weight == null ? null : Number(r.Weight),
         dueDate: FA.toISO(r.DateDue),
         sectionGrade: r.SectionGrade == null || r.SectionGrade === "" ? null : Number(r.SectionGrade),
-        flags: {
-          late: Number(r.LateTotal) > 0,
-          missing: Number(r.MissingTotal) > 0,
-          incomplete: Number(r.IncompleteTotal) > 0,
-          exempt: Number(r.ExemptTotal) > 0,
-        },
+        flags: gradeRowFlags(r.AdditionalInfo),
         raw: r,
       }));
     },
