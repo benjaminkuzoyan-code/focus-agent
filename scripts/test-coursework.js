@@ -715,6 +715,46 @@ defineCase("expand scan export fails", async () => {
   check("expand export-fails: doc text still flows with an honest reason", q2.files.length === 1 && q2.report.files[0].outcome === "read_partly" && q2.report.files[0].reason === "images not read: couldn't open the file as a PDF", JSON.stringify(q2.report.files[0]));
 });
 
+// Found live on 2026-12-13: the precalc solution-set PDFs have a text layer whose
+// font maps to the wrong letters, so the "text" is long but unreadable.
+const GARBLED = "1DPHBBBBBBBBBBBB $$3& $VVLJQPHQW 33 )LQG WKH GRPDLQ DQG UDQJH RI WKH IXQFWLRQ D Վഈՠഉࡦ ՠ ɛࡠ ࡟ ഈՠ ࡠ ɘഉ ɚࡠ E Տഈաഉࡦ ɘɗ ա࡟ա ɘࡠ 'HWHUPLQH ZKHUH I LV LQFUHDVLQJ DQG GHFUHDVLQJ 8VH LQWHUYDO QRWDWLRQ ".repeat(3);
+
+defineCase("expand garbled looksGarbled", () => {
+  const g = FA.coursework.looksGarbled;
+  check("expand garbled: the function is exported", typeof g === "function");
+  if (typeof g !== "function") return;
+  check("expand garbled: a wrong-letters text layer is garbled", g(GARBLED) === true);
+  check("expand garbled: plain English is not", g("Find the domain and range of the function. Determine where f is increasing and decreasing. Use interval notation for every answer you give. ".repeat(2)) === false);
+  check("expand garbled: accented languages are not", g("Completa las oraciones con la forma correcta del verbo. ¿Dónde está la biblioteca? Mañana iré al mercado con mi señora madre y mi tío. ".repeat(2)) === false);
+  check("expand garbled: typed math is not", g("1. f(x) = x² − 4, find where √x ≤ 3 and θ = π/2. 2. Solve 3x + 12 = 0 and sketch the graph of y = |x + 1| for −5 ≤ x ≤ 5. Show all of your work. ".repeat(2)) === false);
+  check("expand garbled: a short text is never judged", g("$VVLJQPHQW 33") === false);
+});
+
+defineCase("expand garbled pdf", async () => {
+  const w = newWorld();
+  addItem(w, { title: "Assignment 9", days: -3, files: [{ type: "pdf", label: "Assignment 9 Solution Set", text: GARBLED, pages: 2, pageChars: [400, 380] }] });
+  const env = makeEnv(w);
+  const reader = FA.coursework.create(env.deps);
+  const ask = makeAsk(w, env, reader);
+  const q1 = await ask("drill me on precalc");
+  check("expand garbled: the unreadable text is never sent", q1.files.every((f) => !f.text.includes("VVLJQPHQW")), JSON.stringify(q1.files));
+  check("expand garbled: the file waits for a by-eye read instead", q1.report.files.some((e) => e.kind === "pdf" && e.outcome === "pending"), JSON.stringify(q1.report.files));
+  await reader.scansIdle();
+  const q2 = await ask("drill me on precalc");
+  check("expand garbled: every page was read by eye", env.calls.pages.length === 2, String(env.calls.pages.length));
+  check("expand garbled: next message has the by-eye text only", q2.files.length === 1 && q2.files[0].text.includes("BYEYE-Assignment 9 Solution Set-p1") && !q2.files[0].text.includes("VVLJQPHQW"), JSON.stringify(q2.files));
+});
+
+defineCase("expand titles", async () => {
+  // The portal sends assignment titles with HTML entities in them.
+  const w = newWorld();
+  addItem(w, { title: "Assignment 26 &amp; 27&#160; Lab", days: -2, files: [{ type: "doc", label: "Assignment 27", text: "Doc text." }] });
+  const env = makeEnv(w);
+  const r = await makeAsk(w, env, FA.coursework.create(env.deps))("drill me on precalc");
+  check("expand titles: entities are decoded in the file row", r.files[0]?.assignment === "Assignment 26 & 27 Lab", JSON.stringify(r.files[0]?.assignment));
+  check("expand titles: and in the report row", r.report.files[0]?.assignment === "Assignment 26 & 27 Lab", JSON.stringify(r.report.files[0]?.assignment));
+});
+
 defineCase("expand wiring", () => {
   const google = readSrc("lib", "google.js");
   const parse = sliceFn(google, "  function parseMobileBasic(", "\n  }\n");
