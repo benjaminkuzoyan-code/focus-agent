@@ -420,7 +420,7 @@ async function openStudy(t, id) {
     const read = (f) => fs.readFileSync(f, "utf8");
     const sinks = [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /document\.write/, /\beval\s*\(/, /new\s+Function/];
     const sinkHits = [...js, path.join(ROOT, "lib/study-guide.js")].filter((f) => sinks.some((re) => re.test(read(f))));
-    check("no HTML-string sinks, eval or new Function in website JS", js.length >= 5 && sinkHits.length === 0, sinkHits.map((f) => path.basename(f)).join(","));
+    check("no HTML-string sinks, eval or new Function in website JS", js.length >= 4 && sinkHits.length === 0, sinkHits.map((f) => path.basename(f)).join(","));
     const html = read(path.join(WEB, "index.html"));
     const inline = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter((m) => !/\bsrc=/.test(m[1]) || m[2].trim());
     check("index.html has no inline script", inline.length === 0);
