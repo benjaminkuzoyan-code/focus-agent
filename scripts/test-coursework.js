@@ -715,6 +715,16 @@ defineCase("expand scan export fails", async () => {
   check("expand export-fails: doc text still flows with an honest reason", q2.files.length === 1 && q2.report.files[0].outcome === "read_partly" && q2.report.files[0].reason === "images not read: couldn't open the file as a PDF", JSON.stringify(q2.report.files[0]));
 });
 
+defineCase("expand follow-ups keep the class", () => {
+  // After the rebase the chat context keeps the asked-about class across short follow-ups; the files must follow it.
+  const user = (text) => ({ role: "user", text });
+  const thread = [user("drill me on precalc"), { role: "coach", text: "Ready?" }, user("yes"), user("ok"), user("next one"), user("got it")];
+  const matched = FA.chatMatchedCourses([PRECALC, CHEM], thread);
+  check("expand follow-ups: the class named earlier is still matched", same(matched, [PRECALC]), JSON.stringify(matched));
+  const switched = FA.chatMatchedCourses([PRECALC, CHEM], [...thread, user("ok now chemistry")]);
+  check("expand follow-ups: a class named just now wins", same(switched, [CHEM]), JSON.stringify(switched));
+});
+
 defineCase("expand number needs a label", () => {
   // Found live: "I got t <= 2 for the domain" pulled Assignment 2 to the front and spent scans on it.
   const w = newWorld();
