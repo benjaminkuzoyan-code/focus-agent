@@ -225,6 +225,23 @@ async function workAndFinish(ctx) {
   return { id, type: item.type };
 }
 
+/**
+ * Call the coach client's writing methods directly (the dev chips reach these;
+ * a stale or hostile panel could too). Returns the voiceProfile result.
+ */
+async function directCalls(ctx) {
+  const { window } = ctx;
+  window.__a = ctx.store.assignmentsCache.items[0];
+  window.__samples = seedSamples();
+  return window.eval(`(async () => {
+    const step = { text: "intro paragraph", deliverable: "one paragraph", estMin: 5 };
+    await FA.coach.writeStep(__a, step, [], "");
+    await FA.coach.answerAll(__a, "");
+    await FA.coach.editDoc(__a, [], "tighten it");
+    return FA.coach.voiceProfile(__samples, "");
+  })()`);
+}
+
 const results = [];
 const check = (name, ok, extra = "") => results.push(`${ok ? "✓" : "✗"} ${name}${extra && !ok ? " — " + extra : ""}`);
 
@@ -236,6 +253,10 @@ function gatedChecks(ctx, flow) {
   const leaked = chatReqs(ctx).filter((r) => r.payload.voice != null);
   check(`${s}: no voice data in any chat payload`, leaked.length === 0, `${leaked.length} chat payload(s) carried voice`);
   check(`${s}: no voiceProfile request`, ctx.coach.every((r) => r.method !== "voiceProfile"), `${ctx.coach.filter((r) => r.method === "voiceProfile").length} request(s)`);
+  if (claude) {
+    const withKey = ctx.coach.filter((r) => Object.hasOwn(r.payload, "voice"));
+    check(`${s}: no voice key in any outbound payload`, withKey.length === 0, `${withKey.length} payload(s) (${[...new Set(withKey.map((r) => r.method))].join(", ")}) had a voice key`);
+  }
   const canary = ctx.calls.filter((c) => c.body.includes(CANARY) || c.url.includes(CANARY));
   check(`${s}: canary text never left the panel`, canary.length === 0, `${canary.length} call(s) carried it`);
   check(`${s}: assignment marked done`, ctx.store.assignmentMeta?.[flow.id]?.done === true);
@@ -251,6 +272,16 @@ async function runGated(name) {
   await boot(ctx);
   await sayGeneral(ctx);
   const flow = await workAndFinish(ctx);
+  if (name === "student") {
+    const before = ctx.coach.length;
+    const profile = await directCalls(ctx);
+    const direct = ctx.coach.slice(before);
+    const methods = new Set(direct.map((r) => r.method));
+    check("student: direct writeStep/answerAll/editDoc carry no voice key",
+      ["writeStep", "answerAll", "editDoc"].every((m) => methods.has(m)) && direct.every((r) => !Object.hasOwn(r.payload, "voice")),
+      `reached ${[...methods].join(",") || "nothing"}; voice keys on ${direct.filter((r) => Object.hasOwn(r.payload, "voice")).map((r) => r.method).join(",") || "none"}`);
+    check("student: direct voiceProfile call never reaches the coach", profile === null && ctx.coach.every((r) => r.method !== "voiceProfile"), `result ${JSON.stringify(profile)}`);
+  }
   gatedChecks(ctx, flow);
   ctx.window.close();
 }
@@ -286,6 +317,10 @@ async function runDev() {
   check("dev: voiceProfile rebuilt on the coach", ctx.coach.some((r) => r.method === "voiceProfile"));
   const kept = JSON.parse(ctx.seedSamplesJson).every((s) => (ctx.store.voiceSamples || []).some((x) => x.id === s.id));
   check("dev: seeded samples kept", kept && flow.id != null);
+  const before = ctx.coach.length;
+  await directCalls(ctx);
+  const ws = ctx.coach.slice(before).find((r) => r.method === "writeStep");
+  check("dev: direct writeStep carries voice", withCanary(ws));
   check("dev: no uncaught errors", ctx.errors.length === 0, ctx.errors.join(" | ").slice(0, 300));
   ctx.window.close();
 }
