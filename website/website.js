@@ -104,12 +104,14 @@
         .catch((e) => console.warn("[Focus Agent] couldn't reload data", e));
     }
     // The index or any guide key: another tab may have deleted a guide a
-    // notice still points at (review 4).
+    // notice still points at (review 4). Study hears about it even while
+    // another tab is showing (round 2, item 5); the redraw waits for Study.
     const guideKeys = Object.keys(changes).filter((k) => k === "fa-guides-index" || k.startsWith("fa-guide:"));
     if (guideKeys.length) {
       const removed = guideKeys
         .filter((k) => k.startsWith("fa-guide:") && changes[k].newValue === undefined)
         .map((k) => k.slice("fa-guide:".length));
+      site.study.guidesChanged(removed);
       renderTab("study", "guides", { removed });
     }
   });

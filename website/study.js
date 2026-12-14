@@ -18,6 +18,7 @@
     noFiles: "Add files in the sidebar first (📎)",
     nothing: "Nothing to study yet. Open the sidebar on your school portal first.",
     filesChanged: "Your files changed. Check them again.",
+    deleted: "This guide was deleted.",
   };
 
   // One Study tab, one state. The job is the guide being made right now:
@@ -127,10 +128,7 @@
       lines.push(
         site.el("div", { className: n.saved ? "notice" : "notice error" }, [
           line(text),
-          site.button("Open", "btn chip-btn", () => {
-            state.notice = null;
-            openReader(n.guide, n.saveWarning);
-          }),
+          site.button("Open", "btn chip-btn", () => openReady(n)),
         ])
       );
     } else if (n && (n.kind === "missing" || n.kind === "damaged")) {
@@ -410,6 +408,36 @@
     }
   }
 
+  /**
+   * Open a ready notice's guide. A saved one is read back first, so a
+   * guide deleted elsewhere never shows from memory (round 2, item 5). A
+   * guide that couldn't be saved lives only in memory, so it opens as is.
+   */
+  async function openReady(n) {
+    if (!n.saved) {
+      state.notice = null;
+      openReader(n.guide, n.saveWarning);
+      return;
+    }
+    let g = null;
+    try {
+      g = await site.store.get(n.guideId);
+    } catch (err) {
+      if (state.notice !== n) return;
+      state.notice = err && err.code === "damaged" ? { kind: "damaged", guideId: n.guideId } : { kind: "error", text: SG().errorMessage(err), job: null };
+      draw();
+      return;
+    }
+    if (state.notice !== n) return; // something else happened meanwhile
+    if (g) {
+      state.notice = null;
+      openReader(g, "");
+    } else {
+      state.notice = { kind: "error", text: MSG.deleted, job: null };
+      draw();
+    }
+  }
+
   /* ------------------------------- making ------------------------------- */
 
   /**
@@ -514,14 +542,13 @@
     /**
      * ctx.reason: "nav" (tab opened, maybe with opts.assignmentId), "coach"
      * (coach check settled), "data" (cache or files changed) or "guides"
-     * (the saved list changed; ctx.removed lists guideIds whose keys were
-     * removed). Only "nav" may move the student out of a preview or a guide
-     * they're reading.
+     * (the saved list changed; notices are handled by guidesChanged). Only
+     * "nav" may move the student out of a preview or a guide they're
+     * reading.
      */
     render(rootEl, c) {
       root = rootEl;
       ctx = c;
-      if (c.reason === "guides") dropDeletedNotice(Array.isArray(c.removed) ? c.removed : []);
       if (c.reason === "nav") {
         if (c.opts && c.opts.assignmentId != null) {
           state.pickId = String(c.opts.assignmentId);
@@ -540,6 +567,14 @@
         return;
       }
       draw();
+    },
+    /**
+     * A guide key or the index changed. Runs whatever tab is showing, so a
+     * guide deleted while the student is on Home can't come back from a
+     * ready notice later (round 2, item 5).
+     */
+    guidesChanged(removed) {
+      dropDeletedNotice(Array.isArray(removed) ? removed : []);
     },
     isBusy() {
       return Boolean(state.job) || state.mode === "reading";

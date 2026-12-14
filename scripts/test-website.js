@@ -956,6 +956,54 @@ async function openStudy(t, id) {
     u.close();
   });
 
+  await test("round 2, item 5: a guide deleted while on Home never opens from memory", async () => {
+    const t = await readyWhileOnB();
+    const key = t.guideKeys()[0];
+    const id = key.slice("fa-guide:".length);
+    check("the ready notice is up", /is ready/.test(t.text("#study-status")));
+    t.click("#tab-home");
+    await sleep(20);
+    // Another tab deletes the guide and its index entry while Home is showing.
+    const idx = { ...t.harness.store["fa-guides-index"] };
+    delete idx[id];
+    t.harness.externalRemove([key]);
+    t.harness.external({ "fa-guides-index": idx });
+    await sleep(40);
+    t.click("#tab-study");
+    await sleep(30);
+    check("the notice was dropped while Home was showing", !/is ready/.test(t.text("#study-status")), t.text("#study-status"));
+    const open = [...t.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Open");
+    if (open) open.click();
+    await sleep(40);
+    check("back on Study, the deleted guide does not open", !t.$("#guide"), t.text("#view-study").slice(0, 200));
+    check("the ready notice for it is gone", !/is ready/.test(t.text("#study-status")), t.text("#study-status"));
+    t.close();
+  });
+
+  await test("round 2, item 5: Open re-checks that the saved guide still exists", async () => {
+    const t = await readyWhileOnB();
+    const key = t.guideKeys()[0];
+    const id = key.slice("fa-guide:".length);
+    // Gone without any change event reaching this tab.
+    delete t.harness.store[key];
+    delete t.harness.store["fa-guides-index"][id];
+    const open = [...t.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Open");
+    check("the stale notice still offers Open", !!open);
+    if (open) open.click();
+    await sleep(40);
+    check("clicking Open does not show the deleted guide", !t.$("#guide"));
+    check("it says the guide was deleted", t.text("#study-status").includes("This guide was deleted."), t.text("#study-status"));
+    t.close();
+
+    // A guide held only in memory (couldn't save) still opens.
+    const u = await readyWhileOnB({ failSet: (obj) => Object.keys(obj).some((k) => k.startsWith("fa-guide:")) });
+    const openU = [...u.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Open");
+    if (openU) openU.click();
+    const shown = await waitFor(() => u.$("#guide"));
+    check("an unsaved guide still opens from memory", !!shown && u.text("#save-warning").includes("couldn't save it"));
+    u.close();
+  });
+
   await test("review 4: an unsaved guide says so in the notice", async () => {
     const t = await readyWhileOnB({ failSet: (obj) => Object.keys(obj).some((k) => k.startsWith("fa-guide:")) });
     check("notice says it couldn't save right away", /Made your guide for .* but couldn't save it\./.test(t.text("#study-status")) && t.text("#study-status").includes("Storage is full"), t.text("#study-status"));
