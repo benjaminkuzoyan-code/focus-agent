@@ -924,6 +924,40 @@ async function openStudy(t, id) {
     t.close();
   });
 
+  /* ------------- review fix round, 5 + 7: storage hygiene ------------- */
+
+  await test("review 5: website start sweeps orphan guides", async () => {
+    const seed = baseSeed();
+    seed["fa-guide:orphan-1"] = { guideId: "orphan-1", pad: "x".repeat(1000) };
+    const t = await boot({ seed });
+    await waitFor(() => !("fa-guide:orphan-1" in t.harness.store));
+    check("an unindexed guide key is removed when the website opens", !("fa-guide:orphan-1" in t.harness.store));
+    check("the start sweep used the fa-guides lock", t.locks.names.includes("fa-guides"));
+    check("the sweep leaves other keys alone", !!t.harness.store.assignmentMeta && !!t.harness.store.assignmentsCache);
+    t.close();
+  });
+
+  await test("review 7: a damaged saved guide never crashes the reader", async () => {
+    const seed = baseSeed();
+    seed["fa-guide:broken"] = { guideId: "broken", result: {}, sources: [] };
+    seed["fa-guides-index"] = { broken: { assignmentId: A.id, assignmentTitle: A.title, course: A.course, title: "Broken guide", createdAt: 10, bytes: 50 } };
+    const t = await boot({ seed });
+    await openStudy(t, A.id);
+    await waitFor(() => t.$('.open-guide[data-id="broken"]'));
+    t.click('.open-guide[data-id="broken"]');
+    await waitFor(() => /This guide is damaged/.test(t.text("#study-status")));
+    check("opening it says This guide is damaged", /This guide is damaged/.test(t.text("#study-status")), t.text("#study-status"));
+    check("no reader and no page errors", !t.$("#guide") && t.errors.length === 0, t.errors.join(" || ").slice(0, 300));
+    check("the damaged notice offers Delete", statusButtons(t).includes("Delete"));
+    const del = [...t.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Delete");
+    del.click();
+    await waitFor(() => !("fa-guide:broken" in t.harness.store));
+    check("Delete removes the damaged guide", !("fa-guide:broken" in t.harness.store) && !(t.harness.store["fa-guides-index"] || {}).broken);
+    await sleep(30);
+    check("the damaged notice goes away after Delete", !/This guide is damaged/.test(t.text("#study-status")), t.text("#study-status"));
+    t.close();
+  });
+
   /* ----------------------------- write log ----------------------------- */
 
   const bad = allWrites.filter((k) => !(k === "fa-guides-index" || k.startsWith("fa-guide:")));

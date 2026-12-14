@@ -32,7 +32,8 @@
     snapshot: null, // {assignmentId, files, sig}
     job: null,
     // Every notice about a guide carries guideId at the top level (review 4).
-    // {kind: "ready", guideId, guide, saved, saveWarning, title} | {kind: "error", text, job} | {kind: "missing", guideId}
+    // {kind: "ready", guideId, guide, saved, saveWarning, title} | {kind: "error", text, job}
+    // | {kind: "missing", guideId} | {kind: "damaged", guideId}
     notice: null,
     guide: null,
     saveWarning: "",
@@ -132,10 +133,10 @@
           }),
         ])
       );
-    } else if (n && n.kind === "missing") {
+    } else if (n && (n.kind === "missing" || n.kind === "damaged")) {
       lines.push(
         site.el("div", { className: "notice error" }, [
-          line("Couldn't open this guide."),
+          line(n.kind === "damaged" ? "This guide is damaged." : "Couldn't open this guide."),
           site.button("Delete", "btn chip-btn", () => removeGuide(n.guideId)),
         ])
       );
@@ -331,16 +332,28 @@
   }
 
   function drawReader() {
+    let article;
+    try {
+      article = site.renderGuide(state.guide, {
+        onBack: closeReader,
+        onDelete: (g) => removeGuide(g.guideId),
+      });
+    } catch {
+      // Belt and braces behind the store's check: a guide the reader can't
+      // draw becomes a notice with Delete, never a broken page (review 7).
+      const guideId = state.guide && state.guide.guideId;
+      state.mode = "pick";
+      state.guide = null;
+      state.saveWarning = "";
+      state.notice = { kind: "damaged", guideId };
+      drawPick();
+      return;
+    }
     const parts = [statusBox];
     if (state.saveWarning) {
       parts.push(site.el("p", { id: "save-warning", className: "notice error", text: `Made your guide but couldn't save it. ${state.saveWarning}` }));
     }
-    parts.push(
-      site.renderGuide(state.guide, {
-        onBack: closeReader,
-        onDelete: (g) => removeGuide(g.guideId),
-      })
-    );
+    parts.push(article);
     drawStatus();
     root.replaceChildren(...parts);
   }
@@ -375,7 +388,14 @@
   }
 
   async function openSaved(guideId) {
-    const g = await site.store.get(guideId);
+    let g = null;
+    try {
+      g = await site.store.get(guideId);
+    } catch (err) {
+      state.notice = err && err.code === "damaged" ? { kind: "damaged", guideId } : { kind: "error", text: SG().errorMessage(err), job: null };
+      draw();
+      return;
+    }
     if (g) {
       state.notice = null;
       openReader(g, "");

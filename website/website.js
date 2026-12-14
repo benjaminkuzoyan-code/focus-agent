@@ -115,6 +115,9 @@
   });
 
   startCoach();
+  // Clear guide records a failed remove left behind (review 5). Cleanup
+  // only: a failure here never stops the page.
+  site.store.sweep().catch((e) => console.warn("[Focus Agent] couldn't tidy saved guides", e));
   site.ready = (async () => {
     try {
       await loadData();
