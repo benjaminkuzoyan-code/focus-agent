@@ -830,6 +830,100 @@ async function openStudy(t, id) {
     t.close();
   });
 
+  /* ------------- review fix round, 3 + 4: scoped notices ------------- */
+
+  const filesB = () => [{ id: "b-1", kind: "doc", title: "Problem set notes", text: "Solve for x by moving terms to one side.", addedAt: 1 }];
+  const statusButtons = (t) => [...t.$("#study-status").querySelectorAll("button")].map((b) => b.textContent);
+
+  await test("review 3: a retry for A never shows on B", async () => {
+    let fail = true;
+    const f = makeFetch({ coach: (b) => (fail ? { error: "The coach is busy. Try again." } : envelope(b.payload, resultFor(b.payload))) });
+    const t = await boot({ seed: baseSeed({ meta: { [A.id]: { files: filesA() }, [B.id]: { files: filesB() } } }), fetch: f });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    await waitFor(() => t.text("#study-status").includes("The coach is busy."));
+    check("A's failure offers Try again on A", statusButtons(t).includes("Try again"));
+    fail = false;
+    t.pick(B.id);
+    await sleep(10);
+    check("on B, A's Try again is gone", !statusButtons(t).includes("Try again"), statusButtons(t).join(","));
+    check("on B, A's error is not shown", !t.text("#study-status").includes("The coach is busy."), t.text("#study-status"));
+    t.click("#make-guide");
+    await sleep(10);
+    check("B's preview has no Try again for A", !!t.$("#preview") && !statusButtons(t).includes("Try again"), statusButtons(t).join(","));
+    t.click("#preview-back");
+    await sleep(10);
+    t.pick(A.id);
+    await sleep(10);
+    check("back on A, its Try again returns", statusButtons(t).includes("Try again"));
+    const retry = [...t.$("#study-status").querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    retry.click();
+    await waitFor(() => f.coachCalls().length === 2);
+    const p = f.coachCalls()[1] && f.coachCalls()[1].body.payload;
+    check("Try again resends A's frozen request", p && p.payload.topic === A.title && p.payload.sourceIds.join(",") === "file-1,file-2", p ? p.payload.topic : "none");
+    t.close();
+  });
+
+  /** Make a guide for A, then switch to B before it lands, so it ends as a notice. */
+  async function readyWhileOnB(opts = {}) {
+    let release;
+    const f = makeFetch({ coach: (body) => new Promise((res) => { release = () => res(envelope(body.payload, resultFor(body.payload))); }) });
+    const t = await boot({ fetch: f, ...opts });
+    await openStudy(t, A.id);
+    t.click("#make-guide");
+    await sleep(10);
+    t.click("#send-guide");
+    await waitFor(() => release);
+    t.pick(B.id);
+    await sleep(10);
+    release();
+    await waitFor(() => /Your guide for|Made your guide/.test(t.text("#study-status")));
+    await sleep(20);
+    return t;
+  }
+
+  await test("review 4: Delete drops the ready notice", async () => {
+    const t = await readyWhileOnB();
+    const id = t.guideKeys()[0].slice("fa-guide:".length);
+    check("ready notice shows", /is ready/.test(t.text("#study-status")));
+    await waitFor(() => t.$(`.delete-guide[data-id="${id}"]`));
+    t.click(`.delete-guide[data-id="${id}"]`);
+    await waitFor(() => t.guideKeys().length === 0);
+    await sleep(30);
+    check("deleting the guide drops its ready notice", !/is ready/.test(t.text("#study-status")), t.text("#study-status"));
+    t.close();
+  });
+
+  await test("review 4: removal in another tab drops the ready notice", async () => {
+    const t = await readyWhileOnB();
+    const key = t.guideKeys()[0];
+    const id = key.slice("fa-guide:".length);
+    t.harness.externalRemove([key]);
+    await sleep(40);
+    check("a removed fa-guide key drops the notice", !/is ready/.test(t.text("#study-status")), t.text("#study-status"));
+    t.close();
+
+    const u = await readyWhileOnB();
+    const id2 = u.guideKeys()[0].slice("fa-guide:".length);
+    const idx = { ...u.harness.store["fa-guides-index"] };
+    delete idx[id2];
+    u.harness.external({ "fa-guides-index": idx });
+    await sleep(40);
+    check("an index change without the guide drops the notice", !/is ready/.test(u.text("#study-status")), u.text("#study-status"));
+    check("ids differ per run", id !== id2);
+    u.close();
+  });
+
+  await test("review 4: an unsaved guide says so in the notice", async () => {
+    const t = await readyWhileOnB({ failSet: (obj) => Object.keys(obj).some((k) => k.startsWith("fa-guide:")) });
+    check("notice says it couldn't save right away", /Made your guide for .* but couldn't save it\./.test(t.text("#study-status")) && t.text("#study-status").includes("Storage is full"), t.text("#study-status"));
+    check("notice does not claim it is ready", !/is ready/.test(t.text("#study-status")));
+    check("the unsaved guide can still be opened", statusButtons(t).includes("Open"));
+    t.close();
+  });
+
   /* ----------------------------- write log ----------------------------- */
 
   const bad = allWrites.filter((k) => !(k === "fa-guides-index" || k.startsWith("fa-guide:")));

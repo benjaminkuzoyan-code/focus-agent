@@ -31,7 +31,9 @@
     // these, never a fresh read of the sidebar's files (review 1).
     snapshot: null, // {assignmentId, files, sig}
     job: null,
-    notice: null, // {kind: "ready", guide, saveWarning, title} | {kind: "error", text, job} | {kind: "missing", guideId}
+    // Every notice about a guide carries guideId at the top level (review 4).
+    // {kind: "ready", guideId, guide, saved, saveWarning, title} | {kind: "error", text, job} | {kind: "missing", guideId}
+    notice: null,
     guide: null,
     saveWarning: "",
   };
@@ -119,9 +121,11 @@
     }
     const n = state.notice;
     if (n && n.kind === "ready") {
+      // An unsaved guide says so right away, not only after Open (review 4).
+      const text = n.saved ? `Your guide for ${n.title} is ready.` : `Made your guide for ${n.title} but couldn't save it. ${n.saveWarning}`;
       lines.push(
-        site.el("div", { className: "notice" }, [
-          line(`Your guide for ${n.title} is ready.`),
+        site.el("div", { className: n.saved ? "notice" : "notice error" }, [
+          line(text),
           site.button("Open", "btn chip-btn", () => {
             state.notice = null;
             openReader(n.guide, n.saveWarning);
@@ -135,7 +139,9 @@
           site.button("Delete", "btn chip-btn", () => removeGuide(n.guideId)),
         ])
       );
-    } else if (n && n.kind === "error") {
+    } else if (n && n.kind === "error" && (!n.job || n.job.assignment.id === state.pickId)) {
+      // A failure with a job belongs to that assignment: shown only while
+      // it is picked, so Try again can't look like it is for another (review 3).
       lines.push(
         site.el("div", { className: "notice error" }, [
           line(n.text),
@@ -450,8 +456,30 @@
     if (stillHere) {
       openReader(guide, saveWarning);
     } else {
-      state.notice = { kind: "ready", guide, saveWarning, title: job.assignment.title };
+      state.notice = { kind: "ready", guideId: guide.guideId, guide, saved: !saveWarning, saveWarning, title: job.assignment.title };
       draw();
+    }
+  }
+
+  /**
+   * Drop a notice whose saved guide is gone: deleted in this tab, its key
+   * removed elsewhere, or missing from the index (review 4). A guide that
+   * was never saved has nothing to lose, so its notice stays.
+   */
+  async function dropDeletedNotice(removed) {
+    const n = state.notice;
+    if (!n || !n.guideId || (n.kind === "ready" && !n.saved)) return;
+    let gone = removed.includes(n.guideId);
+    if (!gone) {
+      try {
+        gone = !(await site.store.list()).some((e) => e.guideId === n.guideId);
+      } catch {
+        return;
+      }
+    }
+    if (gone && state.notice === n) {
+      state.notice = null;
+      if (statusBox) drawStatus();
     }
   }
 
@@ -461,12 +489,14 @@
     /**
      * ctx.reason: "nav" (tab opened, maybe with opts.assignmentId), "coach"
      * (coach check settled), "data" (cache or files changed) or "guides"
-     * (the saved list changed). Only "nav" may move the student out of a
-     * preview or a guide they're reading.
+     * (the saved list changed; ctx.removed lists guideIds whose keys were
+     * removed). Only "nav" may move the student out of a preview or a guide
+     * they're reading.
      */
     render(rootEl, c) {
       root = rootEl;
       ctx = c;
+      if (c.reason === "guides") dropDeletedNotice(Array.isArray(c.removed) ? c.removed : []);
       if (c.reason === "nav") {
         if (c.opts && c.opts.assignmentId != null) {
           state.pickId = String(c.opts.assignmentId);

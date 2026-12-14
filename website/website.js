@@ -55,9 +55,9 @@
     site.data = { cache: cache || null, meta: safeMeta, sessions: safeSessions, items, ranked };
   }
 
-  function renderTab(tab, reason) {
+  function renderTab(tab, reason, extra = {}) {
     if (tab !== site.current) return;
-    const ctx = { data: site.data, opts: site.opts, now: Date.now(), reason };
+    const ctx = { ...extra, data: site.data, opts: site.opts, now: Date.now(), reason };
     if (tab === "home") site.home.render($("view-home"), ctx);
     else if (tab === "study") site.study.render($("view-study"), ctx);
   }
@@ -103,7 +103,15 @@
         .then(() => renderTab(site.current, "data"))
         .catch((e) => console.warn("[Focus Agent] couldn't reload data", e));
     }
-    if (changes["fa-guides-index"]) renderTab("study", "guides");
+    // The index or any guide key: another tab may have deleted a guide a
+    // notice still points at (review 4).
+    const guideKeys = Object.keys(changes).filter((k) => k === "fa-guides-index" || k.startsWith("fa-guide:"));
+    if (guideKeys.length) {
+      const removed = guideKeys
+        .filter((k) => k.startsWith("fa-guide:") && changes[k].newValue === undefined)
+        .map((k) => k.slice("fa-guide:".length));
+      renderTab("study", "guides", { removed });
+    }
   });
 
   startCoach();
