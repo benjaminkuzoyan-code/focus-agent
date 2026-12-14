@@ -5,10 +5,10 @@ current_phase: 1
 current_phase_name: Stable Extension ID + OAuth Hardening
 status: paused
 stopped_at: User paused at 01-04 Task 2 — owner OAuth acceptance pending
-last_updated: "2026-12-14T04:27:49.551Z"
+last_updated: "2026-12-14T05:30:12.346Z"
 last_activity: 2026-12-13
 last_activity_desc: Implementation, review and both release packages verified; owner OAuth acceptance pending
-state_head: eeec2542cca402eb036a8e90b25dd1affb4aa478
+state_head: 62070ee4367a87ac704f4366a2fe094cfcaa2b05
 progress:
   total_phases: 6
   completed_phases: 0
@@ -31,7 +31,7 @@ Phase: 1 (Stable Extension ID + OAuth Hardening) — AWAITING LIVE ACCEPTANCE
 Next up after Phase 1: Phase 1.5 (Fly.io Coach Hosting + Pilot Smoke Test) — roadmapped, not yet discussed/planned
 Plan: 4 of 4
 Status: Paused by user; 3/4 plans complete; 01-04 Task 2 awaits owner evidence
-Last activity: 2026-12-13 - Completed quick task 261213-s45: Coach chat sends a class's full assignment history
+Last activity: 2026-12-13 - Completed quick task 261213-tnt: Chat keeps the asked-about class across follow-ups
 
 Phase 1 progress: 3/4 plans complete; final plan 1/2 tasks complete. Milestone phases complete: 0/6.
 
@@ -109,6 +109,7 @@ Recent decisions affecting current work:
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 261213-s45 | Coach chat sends a class's full assignment history (panel-only fix for the precalc review failure) | 2026-12-13 | eeec254 | [261213-s45-coach-chat-can-review-a-class-s-full-ass](./quick/261213-s45-coach-chat-can-review-a-class-s-full-ass/) |
+| 261213-tnt | Chat keeps the asked-about class across follow-ups; class nicknames match by prefix only | 2026-12-13 | 62070ee | [261213-tnt-chat-keeps-the-asked-about-class-across-](./quick/261213-tnt-chat-keeps-the-asked-about-class-across-/) |
 
 ## Deferred Items
 
