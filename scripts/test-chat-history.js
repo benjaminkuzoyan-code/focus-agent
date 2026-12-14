@@ -6,7 +6,9 @@
  *
  * Covers: whole-class history for a nickname question ("precalc"), finished
  * statuses, the privacy allowlist, now/timeZone, the size caps (150 index rows,
- * 40 history rows), the real ClaudeCoach.chat payload, and the panel wiring.
+ * 40 history rows), the real ClaudeCoach.chat payload, the panel wiring, and
+ * class matching that sticks across follow-ups that don't name the class (and
+ * doesn't fire on short everyday words like "try" or "story").
  */
 const fs = require("fs");
 const path = require("path");
@@ -325,6 +327,128 @@ const sizeOf = (ctx) => Buffer.byteLength(JSON.stringify(ctx), "utf8");
     check("9: exactly one FA.chatContextForBrain(snapshot call", count("FA.chatContextForBrain(snapshot") === 1, String(count("FA.chatContextForBrain(snapshot")));
     const explain = "FA.snapshotForBrain(snapshot, { maxAssignments: 0 })";
     check("9: exactly one snapshotForBrain maxAssignments-0 call (explain)", count(explain) === 1, String(count(explain)));
+  });
+
+  /* ---- Cases 10-14: the class the student asked about survives follow-ups. ---- */
+
+  const COACH_REPLIES = ["Here is what I found.", "Want me to make a study plan from these?", "Sounds good, which one first?"];
+  const CHEM = "Chemistry Honors";
+
+  // User texts, each followed by a neutral coach reply (the real roles are "user" and "coach").
+  function conversation(...userTexts) {
+    return userTexts.flatMap((text, i) => [
+      { role: "user", text },
+      { role: "coach", text: COACH_REPLIES[i % COACH_REPLIES.length] },
+    ]);
+  }
+
+  // Only the last 3 user messages: what the old code looked at.
+  function lastThreeUserMessages(messages) {
+    return messages.filter((m) => m.role === "user").slice(-3);
+  }
+
+  const countOfCourse = (course) => allItems.filter((a) => a.course === course).length;
+
+  // True when every row of `course` is in the index and all of them come before any other course.
+  function blockFirst(index, course) {
+    const courses = index.map((r) => r.course);
+    const inIndex = courses.filter((c) => c === course).length;
+    const firstOther = courses.findIndex((c) => c !== course);
+    return inIndex === countOfCourse(course) && (firstOther === -1 || courses.lastIndexOf(course) < firstOther);
+  }
+
+  const historyCount = (ctx, course) => ctx.assignmentHistory.filter((r) => byId.get(r.id)?.course === course).length;
+  const contextFor = (messages, focus = null) => FA.chatContextForBrain(snapshot, { ranked, messages, focus });
+
+  /* Case 10: the live conversation. Precalc is named once, then follow-ups never name it. */
+  await runCase("case 10", () => {
+    const texts = [
+      "hey coach, i have a precalc final coming up can you help me prepare for it by bringing up all my past precalc assignmetns?",
+      "just all the stuff after the last test",
+      "no not the stats stuff",
+      "yes",
+      "na you do it",
+    ];
+    for (let n = 1; n <= texts.length; n++) {
+      const ctx = contextFor(conversation(...texts.slice(0, n)));
+      const inHistory = historyCount(ctx, PRECALC);
+      const firstOther = ctx.assignmentIndex.findIndex((r) => r.course !== PRECALC);
+      check(`10 msg ${n}: all 18 precalc items in assignmentHistory`, inHistory === 18, `${inHistory}/18`);
+      check(`10 msg ${n}: precalc rows come first in assignmentIndex`, blockFirst(ctx.assignmentIndex, PRECALC), `first other row at ${firstOther}`);
+    }
+  });
+
+  /* Case 11: the student switches class. The newest class named wins. */
+  await runCase("case 11", () => {
+    const switched = ["pull up all my precalc assignmetns", "yes", "ok", "ok now help me with chem"];
+    const ctxA = contextFor(conversation(...switched));
+    const chemRows = ctxA.assignmentIndex.map((r) => r.course);
+    check("11 switch: Chemistry rows come first in assignmentIndex", blockFirst(ctxA.assignmentIndex, CHEM));
+    check("11 switch: all 16 Chemistry items in assignmentHistory", historyCount(ctxA, CHEM) === 16, `${historyCount(ctxA, CHEM)}/16`);
+    check("11 switch: precalc not forced into the matched block", chemRows.indexOf(PRECALC) > chemRows.lastIndexOf(CHEM));
+
+    const ctxB = contextFor(conversation(...switched, "yes", "next", "sure"));
+    check("11 after switch: Chemistry still comes first, not precalc", blockFirst(ctxB.assignmentIndex, CHEM));
+  });
+
+  /* Case 12: long gap. Precalc named once, then six short follow-ups. */
+  await runCase("case 12", () => {
+    const followUps = ["yes", "ok", "next", "sure", "keep going", "thanks"];
+    const lostHistory = [];
+    const lostOrder = [];
+    followUps.forEach((_, i) => {
+      const ctx = contextFor(conversation("pull up all my precalc assignmetns", ...followUps.slice(0, i + 1)));
+      if (historyCount(ctx, PRECALC) !== 18) lostHistory.push(i + 1);
+      if (!blockFirst(ctx.assignmentIndex, PRECALC)) lostOrder.push(i + 1);
+    });
+    check("12 follow-ups: all 18 precalc items in history after every follow-up", lostHistory.length === 0, `failed after follow-up ${lostHistory.join(", ")}`);
+    check("12 follow-ups: precalc rows first after every follow-up", lostOrder.length === 0, `failed after follow-up ${lostOrder.join(", ")}`);
+  });
+
+  /* Case 13: no class named, and the focus guard. Older messages change nothing. */
+  await runCase("case 13", () => {
+    const sameOutput = (a, b) =>
+      JSON.stringify(a.assignmentIndex) === JSON.stringify(b.assignmentIndex) &&
+      JSON.stringify(a.assignmentHistory) === JSON.stringify(b.assignmentHistory);
+
+    const noClass = conversation("can we go over the lab stuff", "what about the essay one", "yes", "ok", "next");
+    check("13 no class: older messages change nothing", sameOutput(contextFor(noClass), contextFor(lastThreeUserMessages(noClass))));
+
+    const coachOnly = [{ role: "coach", text: COACH_REPLIES[0] }];
+    const expected = Math.min(HISTORY_CAP, allItems.length);
+    const empty = contextFor([]);
+    const quiet = contextFor(coachOnly);
+    check(
+      "13 no class: empty and coach-only messages don't throw and fill history to the cap",
+      empty.assignmentHistory.length === expected && quiet.assignmentHistory.length === expected,
+      `${empty.assignmentHistory.length} and ${quiet.assignmentHistory.length}, want ${expected}`
+    );
+
+    const focused = conversation("help me with chem", "yes", "ok", "next");
+    check(
+      "13 focus: with a focus assignment, older messages change nothing",
+      sameOutput(contextFor(focused, precalc[8]), contextFor(lastThreeUserMessages(focused), precalc[8]))
+    );
+  });
+
+  /* Case 14: short everyday words must not flip the class; real nicknames still do. */
+  await runCase("case 14", () => {
+    // A word that matches no class gives the same output as a message with no class in it.
+    const baseline = contextFor([{ role: "user", text: "yes" }]);
+    for (const word of ["try", "story", "lish", "tory"]) {
+      const ctx = contextFor([{ role: "user", text: word }]);
+      const same = JSON.stringify(ctx.assignmentIndex) === JSON.stringify(baseline.assignmentIndex);
+      check(`14: "${word}" matches no class`, same, `index[0] is ${ctx.assignmentIndex[0]?.course}`);
+    }
+    const wanted = {
+      precalc: PRECALC, precalculus: PRECALC, calc: PRECALC,
+      chem: CHEM, chemistry: CHEM, history: "World History", hist: "World History",
+      latin: "Latin II", english: "English 10: Literature",
+    };
+    for (const [word, course] of Object.entries(wanted)) {
+      const ctx = contextFor([{ role: "user", text: word }]);
+      check(`14: "${word}" still picks ${course}`, blockFirst(ctx.assignmentIndex, course), ctx.assignmentIndex[0]?.course);
+    }
   });
 
   console.log(results.join("\n"));
