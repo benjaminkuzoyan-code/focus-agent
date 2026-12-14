@@ -5,10 +5,10 @@ current_phase: 1
 current_phase_name: Stable Extension ID + OAuth Hardening
 status: paused
 stopped_at: User paused at 01-04 Task 2 — owner OAuth acceptance pending
-last_updated: "2026-12-14T06:19:08.658Z"
+last_updated: "2026-12-14T06:26:01.913Z"
 last_activity: 2026-12-13
 last_activity_desc: Implementation, review and both release packages verified; owner OAuth acceptance pending
-state_head: 2513825c47c4d1c42bc2827e3aab64eb2b43543f
+state_head: cb6a6cc531fff986c4e3b06a3fbfbc6e884189ea
 progress:
   total_phases: 6
   completed_phases: 0
@@ -31,7 +31,7 @@ Phase: 1 (Stable Extension ID + OAuth Hardening) — AWAITING LIVE ACCEPTANCE
 Next up after Phase 1: Phase 1.5 (Fly.io Coach Hosting + Pilot Smoke Test) — roadmapped, not yet discussed/planned
 Plan: 4 of 4
 Status: Paused by user; 3/4 plans complete; 01-04 Task 2 awaits owner evidence
-Last activity: 2026-12-13 - Completed quick task 261213-uu1: Cache identical pick and autopsy coach calls
+Last activity: 2026-12-13 - Completed quick task 261213-uv5: Record the 2026-12-13 OAuth redirect fix in the runbook and fix the stale redirect comment
 
 Phase 1 progress: 3/4 plans complete; final plan 1/2 tasks complete. Milestone phases complete: 0/6.
 
@@ -111,6 +111,7 @@ Recent decisions affecting current work:
 | 261213-s45 | Coach chat sends a class's full assignment history (panel-only fix for the precalc review failure) | 2026-12-13 | eeec254 | [261213-s45-coach-chat-can-review-a-class-s-full-ass](./quick/261213-s45-coach-chat-can-review-a-class-s-full-ass/) |
 | 261213-tnt | Chat keeps the asked-about class across follow-ups; class nicknames match by prefix only | 2026-12-13 | 62070ee | [261213-tnt-chat-keeps-the-asked-about-class-across-](./quick/261213-tnt-chat-keeps-the-asked-about-class-across-/) |
 | 261213-uu1 | Cache identical pick and autopsy coach calls (cost control) | 2026-12-13 | 2513825 | [261213-uu1-stop-repeat-pick-and-autopsy-coach-calls](./quick/261213-uu1-stop-repeat-pick-and-autopsy-coach-calls/) |
+| 261213-uv5 | Record the 2026-12-13 OAuth redirect fix in the runbook and fix the stale redirect comment | 2026-12-13 | cb6a6cc | [261213-uv5-record-the-2026-12-13-oauth-redirect-fix](./quick/261213-uv5-record-the-2026-12-13-oauth-redirect-fix/) |
 
 ## Deferred Items
 
