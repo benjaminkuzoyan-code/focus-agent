@@ -715,6 +715,17 @@ defineCase("expand scan export fails", async () => {
   check("expand export-fails: doc text still flows with an honest reason", q2.files.length === 1 && q2.report.files[0].outcome === "read_partly" && q2.report.files[0].reason === "images not read: couldn't open the file as a PDF", JSON.stringify(q2.report.files[0]));
 });
 
+defineCase("expand number needs a label", () => {
+  // Found live: "I got t <= 2 for the domain" pulled Assignment 2 to the front and spent scans on it.
+  const w = newWorld();
+  const a2 = addItem(w, { title: "Assignment 2", days: -90, files: [{ type: "doc", label: "Assignment 2", text: "Old." }] });
+  const a33 = addItem(w, { title: "Assignment 33", days: -6, files: [{ type: "doc", label: "Assignment 33", text: "New." }] });
+  const pick = (text) => FA.coursework.pickAssignments(w.items, { matchedCourses: [PRECALC], messages: messagesOf(text), now: NOW }).map((a) => a.title);
+  check("expand number: a bare number in an answer does not reorder", pick("precalc: I got t <= 2 for the domain")[0] === "Assignment 33", JSON.stringify(pick("precalc: I got t <= 2 for the domain")));
+  check("expand number: 'assignment 2' still comes first", pick("drill me on precalc assignment 2")[0] === "Assignment 2");
+  check("expand number: 'hw #2' and '#2' count too", pick("precalc hw #2")[0] === "Assignment 2" && pick("precalc #2 please")[0] === "Assignment 2");
+});
+
 // Found live on 2026-12-13: the precalc solution-set PDFs have a text layer whose
 // font maps to the wrong letters, so the "text" is long but unreadable.
 const GARBLED = "1DPHBBBBBBBBBBBB $$3& $VVLJQPHQW 33 )LQG WKH GRPDLQ DQG UDQJH RI WKH IXQFWLRQ D Վഈՠഉࡦ ՠ ɛࡠ ࡟ ഈՠ ࡠ ɘഉ ɚࡠ E Տഈաഉࡦ ɘɗ ա࡟ա ɘࡠ 'HWHUPLQH ZKHUH I LV LQFUHDVLQJ DQG GHFUHDVLQJ 8VH LQWHUYDO QRWDWLRQ ".repeat(3);
