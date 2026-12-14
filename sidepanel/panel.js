@@ -171,14 +171,21 @@ function applyRoleUI() {
 /** Load assignments: a live portal tab first, else the last cached fetch. */
 async function loadAssignments(retried = false) {
   settings = await FA.store.getSettings();
-  $("mode-select").value = settings.mode || "tutor";
+  // On the friends build applyBuildFlag() removes the developer controls before
+  // this runs, so those four writes skip when the element is gone. The student
+  // controls below exist in both builds and stay strict so a missing one fails loudly.
+  const modeSelect = $("mode-select");
+  if (modeSelect) modeSelect.value = settings.mode || "tutor";
   $("bridge-url").value = settings.bridgeUrl || "";
   $("bridge-token").value = settings.bridgeToken || "";
-  $("nightly-toggle").checked = Boolean(settings.nightlyPlan);
-  $("autopilot-toggle").checked = Boolean(settings.autopilot);
+  const nightlyToggle = $("nightly-toggle");
+  if (nightlyToggle) nightlyToggle.checked = Boolean(settings.nightlyPlan);
+  const autopilotToggle = $("autopilot-toggle");
+  if (autopilotToggle) autopilotToggle.checked = Boolean(settings.autopilot);
   $("video-frames-toggle").checked = Boolean(settings.videoFrames);
   $("coach-speaks-toggle").checked = Boolean(settings.coachSpeaksUp);
-  $("auto-done-toggle").checked = Boolean(settings.autoDone);
+  const autoDoneToggle = $("auto-done-toggle");
+  if (autoDoneToggle) autoDoneToggle.checked = Boolean(settings.autoDone);
   applyRoleUI();
 
   sourceNotice = "";
@@ -3316,7 +3323,7 @@ $("voice-doc").addEventListener("click", async () => {
     $("voice-guide-note").textContent = `couldn't read the doc: ${e.message}`;
   }
 });
-$("voice-drive").addEventListener("click", async () => {
+$("voice-drive")?.addEventListener("click", async () => {
   const box = $("voice-drive-list");
   if (!box.classList.contains("hidden")) {
     box.classList.add("hidden");
@@ -4080,11 +4087,11 @@ document.querySelectorAll(".mood").forEach((btn) =>
 );
 
 // ▸more wiring
-$("mode-select").addEventListener("change", async (e) => {
+$("mode-select")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ mode: e.target.value });
   settings.mode = e.target.value;
 });
-$("dev-toggle").addEventListener("change", async (e) => {
+$("dev-toggle")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ devMode: e.target.checked });
   settings.devMode = e.target.checked;
   applyRoleUI();
@@ -4097,16 +4104,16 @@ $("video-frames-toggle").addEventListener("change", async (e) => {
   settings.videoFrames = e.target.checked;
   await FA.store.setSettings({ videoFrames: e.target.checked });
 });
-$("autopilot-toggle").addEventListener("change", async (e) => {
+$("autopilot-toggle")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ autopilot: e.target.checked });
   settings.autopilot = e.target.checked;
 });
-$("nightly-toggle").addEventListener("change", async (e) => {
+$("nightly-toggle")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ nightlyPlan: e.target.checked });
   settings.nightlyPlan = e.target.checked;
   chrome.runtime.sendMessage({ type: "NIGHTLY_SYNC" }).catch(() => {});
 });
-$("auto-done-toggle").addEventListener("change", async (e) => {
+$("auto-done-toggle")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ autoDone: e.target.checked });
   settings.autoDone = e.target.checked;
 });
