@@ -1,8 +1,8 @@
 /**
  * scripts/smoke-panel.js - Boot the side panel in jsdom with a fake chrome.*
  * API and click through list → Smart Start → work → done. Not a unit test —
- * a "does it even load" gate. Run: NODE_PATH=<dir with jsdom> node scripts/smoke-panel.js
- * (jsdom is not a project dependency; `npm i jsdom` anywhere and point NODE_PATH at it).
+ * a "does it even load" gate. Run: `npm run smoke` (also the last step of `npm test`).
+ * jsdom is a devDependency, so run `npm ci` first.
  */const { JSDOM, VirtualConsole } = require("jsdom");
 const fs = require("fs");
 const path = require("path");
