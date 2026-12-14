@@ -110,7 +110,7 @@ Record date, profile type (personal/managed/clean test, no account identifier), 
 | Real Chrome ID + exact redirect match prepared public values | pending | pending |
 | Same ID/redirect after reload and second directory/profile or machine | pending | pending |
 | Chrome Extension client Item ID confirmed by owner | pending | pending |
-| Separate Web client exact redirect confirmed by owner | pending | pending |
+| Separate Web client exact redirect confirmed by owner | passed | 2026-12-13 / managed school Chrome profile, personal-account fallback / no build SHA-256 applies (unpacked checkout of this repo, 0.9.0 daily build, extension ID `hamjokekeddfckjjfmciillddifhdeda`; not an archive) / Before the fix, Google returned `Error 400: redirect_uri_mismatch` for redirect `https://hamjokekeddfckjjfmciillddifhdeda.chromiumapp.org/` on the Web application client `248896287493-4640…` ("Focus Agent (web auth flow)"). Owner-approved fix: that exact redirect was added to the client's Authorized redirect URIs in project focus-agent-507019. The older `bobgaegfmhloffjkpjjaeohoimcpfame` and `jnbabbplcgmflhkhclgffohmcolccmbb` redirects were kept. After the fix, the same request reaches Google's normal sign-in page, and the owner connected a personal Google account in the 0.9.0 build. The school account is blocked by the school admin (`Error 400: access_not_configured`). That is expected policy and was not worked around. |
 | APIs, unchanged scopes and Testing audience confirmed | pending | pending |
 | Chrome-account consent + real owned-document operation | pending | pending |
 | Permitted managed-profile personal fallback + real document operation | pending | pending |
