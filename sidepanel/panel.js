@@ -3928,8 +3928,15 @@ function renderPatternInsights(lines, fromClaude) {
 function loadCoachPatterns() {
   if (FA.coachBrain !== "claude" || !statsInput || statsInput.sessions.length < 3) return;
   if (view !== "you" || $("patterns-fold")?.open !== true) return;
-  const { sessions, commitments } = statsInput;
-  Promise.resolve(FA.coach.autopsy(sessions, commitments)).then((lines) => renderPatternInsights(lines, true)).catch(() => {});
+  // renderStats replaces statsInput on every refresh, so an answer for older
+  // data must not overwrite newer insights. Identical data still shares the
+  // lib/ai.js cached promise, so nothing extra is billed.
+  const input = statsInput;
+  const { sessions, commitments } = input;
+  Promise.resolve(FA.coach.autopsy(sessions, commitments)).then((lines) => {
+    if (input !== statsInput) return;
+    renderPatternInsights(lines, true);
+  }).catch(() => {});
 }
 
 function renderStats(sessions, commitments) {
