@@ -16,6 +16,15 @@
  * every outbound request. A seeded canary token in the stored samples must
  * never appear in any request body in a gated state.
  *
+ * A second Codex finding: the panel gate checked the panel's CACHED settings
+ * while bridgeCall reloaded the destination from storage. So when another panel
+ * (or a slow save in this one) switched the server + code to a student code,
+ * voice could still go to the new destination until the next health probe. The
+ * old dev→student scenario waits for that probe, so it never saw the window.
+ * The external, slow save and sink scenarios send inside the window and also
+ * check the sink on its own (a forced-open gate must still not send voice to a
+ * server+code the dev answer was not granted for).
+ *
  * Run: node scripts/test-voice-gate.js   (part of npm test)
  */
 const assert = require("node:assert/strict");
@@ -26,6 +35,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 const ROOT = path.resolve(__dirname, "..");
 const html = fs.readFileSync(path.join(ROOT, "sidepanel/panel.html"), "utf8");
 const BRIDGE = "https://coach.example.test";
+const BRIDGE2 = "https://other-coach.example.test";
 const CANARY = "VOICECANARY_7f3a91";
 const DOC_URL = "https://docs.google.com/document/d/voice-canary/edit";
 
@@ -52,6 +62,9 @@ const SCEN = {
   "no-role": { code: "old-code", devMode: true },
   offline: { code: "student-code", devMode: true, offline: true },
   "dev→student": { code: "dev-code", devMode: true },
+  external: { code: "dev-code", devMode: true },
+  "slow save": { code: "dev-code", devMode: true },
+  sink: { code: "dev-code", devMode: true },
   dev: { code: "dev-code", devMode: false },
 };
 
@@ -61,7 +74,10 @@ process.on("unhandledRejection", (reason) => current?.errors.push("unhandledReje
 /** Boot the real panel for one scenario. */
 async function openPanel(name) {
   const cfg = SCEN[name];
-  const ctx = { name, cfg, store: {}, errors: [], coach: [], calls: [], readDocs: [] };
+  const ctx = {
+    name, cfg, store: {}, errors: [], coach: [], calls: [], readDocs: [],
+    healthDelay: {}, healthAnswers: [], settingsWriteDelayMs: 0, pendingSettingsWrites: 0,
+  };
   current = ctx;
   const changeListeners = [];
   const store = ctx.store;
@@ -77,6 +93,12 @@ async function openPanel(name) {
         async set(obj) {
           const changes = Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, { oldValue: store[k], newValue: v }]));
           Object.assign(store, obj);
+          if (ctx.settingsWriteDelayMs > 0 && Object.hasOwn(obj, "settings")) {
+            // A Chrome write other readers already see while the writer's await has not returned yet.
+            ctx.pendingSettingsWrites++;
+            await sleep(ctx.settingsWriteDelayMs);
+            ctx.pendingSettingsWrites--;
+          }
           emit(changes);
         },
         async remove(k) { (Array.isArray(k) ? k : [k]).forEach((x) => delete store[x]); },
@@ -100,6 +122,7 @@ async function openPanel(name) {
     alarms: { create() {}, clear() {} },
   };
 
+  ctx.chrome = chrome;
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => ctx.errors.push("jsdomError: " + (e.detail?.stack || e.message)));
   vc.on("error", (...a) => ctx.errors.push("console.error: " + a.join(" ")));
@@ -126,14 +149,16 @@ async function openPanel(name) {
       window.fetch = async (url, opts = {}) => {
         const u = String(url);
         const body = typeof opts.body === "string" ? opts.body : "";
-        ctx.calls.push({ url: u, body });
+        const token = (opts.headers || {})["X-FA-Token"];
+        ctx.calls.push({ url: u, body, token });
         if (u.endsWith("/build.json")) {
           if (cfg.friends) return json({ build: "friends" });
           throw new Error("no build.json on the developer checkout");
         }
         if (u.endsWith("/health")) {
           if (cfg.offline) throw new Error("offline");
-          const token = (opts.headers || {})["X-FA-Token"];
+          if (ctx.healthDelay[token]) await sleep(ctx.healthDelay[token]);
+          ctx.healthAnswers.push({ url: u, token, at: Date.now() });
           if (token === "dev-code") return json({ ok: true, auth: true, who: "ben", role: "dev", hosted: true });
           if (token === "student-code") return json({ ok: true, auth: true, who: "amy", role: "student", hosted: true });
           if (token === "old-code") return json({ ok: true, auth: true, who: "old", hosted: true });
@@ -141,7 +166,7 @@ async function openPanel(name) {
         }
         if (u.endsWith("/coach") && opts.method === "POST") {
           const { method, payload } = JSON.parse(body);
-          ctx.coach.push({ method, payload, raw: body, url: u });
+          ctx.coach.push({ method, payload, raw: body, url: u, token, at: Date.now(), pending: ctx.pendingSettingsWrites > 0 });
           if (cfg.offline) throw new Error("offline");
           if (method in COACH_REPLIES) return json({ ok: true, result: COACH_REPLIES[method] });
           return json({ ok: false, error: "not mocked" });
@@ -242,6 +267,13 @@ async function directCalls(ctx) {
   })()`);
 }
 
+/** Requests that reached one server + code (the coach log and the all-calls log). */
+const sentTo = (ctx, url, token) => ctx.coach.filter((r) => r.url.startsWith(url + "/") && r.token === token);
+const callsTo = (ctx, url, token) => ctx.calls.filter((c) => c.url.startsWith(url + "/") && c.token === token);
+const clearLogs = (ctx) => { ctx.coach.length = 0; ctx.calls.length = 0; ctx.healthAnswers.length = 0; };
+const FOUR = ["chat", "writeStep", "answerAll", "editDoc"];
+const hasAllFour = (reqs) => FOUR.every((m) => reqs.some((r) => r.method === m));
+
 const VOICE_IDS = ["voice-fold", "voice-list", "voice-paste", "voice-file", "voice-doc", "voice-import-guide", "voice-auto-toggle", "voice-rebuild"];
 const foldHidden = (ctx) => { const f = ctx.$("voice-fold"); return Boolean(f) && f.hidden === true; };
 
@@ -333,6 +365,91 @@ async function runDevToStudent() {
   ctx.window.close();
 }
 
+/** Another panel switches server + code; this panel must close the gate before its next request. */
+async function runExternalSwitch() {
+  const ctx = await openPanel("external");
+  await boot(ctx);
+  await sayGeneral(ctx);
+  const first = generalChat(ctx)[0];
+  check("external: before the switch, chat carried voice", Boolean(first?.payload.voice) && JSON.stringify(first.payload.voice).includes(CANARY));
+  ctx.healthDelay["student-code"] = 2500; // keeps the new server's health answer out of the window
+  clearLogs(ctx);
+  const write = ctx.chrome.storage.local.set({ settings: { ...ctx.store.settings, bridgeUrl: BRIDGE2, bridgeToken: "student-code" } });
+  check("external: voice gate closed right after the change", ctx.window.FA.voice.allowed() === false);
+  await write;
+  await sayGeneral(ctx);
+  await directCalls(ctx);
+  const sent = sentTo(ctx, BRIDGE2, "student-code");
+  check("external: chat, writeStep, answerAll and editDoc reached the new server", hasAllFour(sent), `reached ${[...new Set(sent.map((r) => r.method))].join(",") || "nothing"}`);
+  const answers = ctx.healthAnswers.filter((a) => a.url.startsWith(BRIDGE2) && a.token === "student-code");
+  const firstAnswer = answers.length ? answers[0].at : Infinity;
+  check("external: sends happened before the new server's health answer", sent.every((r) => r.at < firstAnswer));
+  const withKey = sent.filter((r) => Object.hasOwn(r.payload, "voice"));
+  check("external: no voice key reached the new server", withKey.length === 0, `${withKey.length} payload(s) (${[...new Set(withKey.map((r) => r.method))].join(", ")}) had a voice key`);
+  check("external: no voiceProfile reached the new server", sent.every((r) => r.method !== "voiceProfile"));
+  const canary = callsTo(ctx, BRIDGE2, "student-code").filter((c) => c.body.includes(CANARY));
+  check("external: canary never reached the new server", canary.length === 0, `${canary.length} call(s)`);
+  const rechecked = await waitFor(() => {
+    const h = ctx.window.FA.bridgeHealth;
+    return h?.role === "student" && h.sig === ctx.window.FA.bridgeSig(BRIDGE2, "student-code");
+  }, 5000);
+  check("external: role re-checked for the new server", rechecked, JSON.stringify(ctx.window.FA.bridgeHealth));
+  check("external: no uncaught errors", ctx.errors.length === 0, ctx.errors.join(" | ").slice(0, 300));
+  ctx.window.close();
+}
+
+/** Same panel, slow save of a new access code: the write is visible to bridgeCall before the save's await returns. */
+async function runSlowSave() {
+  const ctx = await openPanel("slow save");
+  await boot(ctx);
+  await sayGeneral(ctx);
+  const first = generalChat(ctx)[0];
+  check("slow save: before the switch, chat carried voice", Boolean(first?.payload.voice) && JSON.stringify(first.payload.voice).includes(CANARY));
+  ctx.settingsWriteDelayMs = 2500;
+  clearLogs(ctx);
+  const token = ctx.$("bridge-token");
+  token.value = "student-code";
+  token.dispatchEvent(new ctx.window.Event("change", { bubbles: true }));
+  check("slow save: voice gate closed the moment the save starts", ctx.window.FA.voice.allowed() === false);
+  await waitFor(() => ctx.store.settings?.bridgeToken === "student-code");
+  await sayGeneral(ctx);
+  await directCalls(ctx);
+  ctx.settingsWriteDelayMs = 0;
+  const sent = sentTo(ctx, BRIDGE, "student-code");
+  check("slow save: chat, writeStep, answerAll and editDoc reached the new code while the save was pending",
+    hasAllFour(sent) && sent.every((r) => r.pending), `reached ${[...new Set(sent.map((r) => r.method))].join(",") || "nothing"}; ${sent.filter((r) => !r.pending).length} after the save finished`);
+  const withKey = sent.filter((r) => Object.hasOwn(r.payload, "voice"));
+  check("slow save: no voice key reached the new code", withKey.length === 0, `${withKey.length} payload(s) (${[...new Set(withKey.map((r) => r.method))].join(", ")}) had a voice key`);
+  check("slow save: no voiceProfile reached the new code", sent.every((r) => r.method !== "voiceProfile"));
+  const canary = callsTo(ctx, BRIDGE, "student-code").filter((c) => c.body.includes(CANARY));
+  check("slow save: canary never reached the new code", canary.length === 0, `${canary.length} call(s)`);
+  await waitFor(() => ctx.window.FA.bridgeHealth?.role === "student", 6000);
+  check("slow save: no uncaught errors", ctx.errors.length === 0, ctx.errors.join(" | ").slice(0, 300));
+  ctx.window.close();
+}
+
+/** The sink on its own: bridgeCall must not send voice to a server + code the dev answer was not bound to, even if the panel gate is stale-open. */
+async function runSinkBinding() {
+  const ctx = await openPanel("sink");
+  await boot(ctx);
+  ctx.window.FA.voice.setGate(() => true); // stands in for a stale panel
+  clearLogs(ctx);
+  await directCalls(ctx);
+  const ws = ctx.coach.find((r) => r.method === "writeStep");
+  check("sink: matching config still carries voice", Boolean(ws?.payload.voice) && JSON.stringify(ws.payload.voice.excerpts).includes(CANARY));
+  clearLogs(ctx);
+  ctx.store.settings = { ...ctx.store.settings, bridgeUrl: BRIDGE2, bridgeToken: "student-code" }; // no onChanged event
+  const profile = await directCalls(ctx);
+  const sent = sentTo(ctx, BRIDGE2, "student-code");
+  const withKey = sent.filter((r) => Object.hasOwn(r.payload, "voice"));
+  const reached = ["writeStep", "answerAll", "editDoc"].every((m) => sent.some((r) => r.method === m)); // not vacuous: the requests did go out
+  check("sink: no voice key reached a config the dev answer was not bound to", reached && withKey.length === 0,
+    `${withKey.length} payload(s) (${[...new Set(withKey.map((r) => r.method))].join(", ")}) had a voice key; ${sent.length} request(s) reached the new config`);
+  check("sink: voiceProfile refused for that config", profile === null && sent.every((r) => r.method !== "voiceProfile"), `result ${JSON.stringify(profile)}`);
+  check("sink: no uncaught errors", ctx.errors.length === 0, ctx.errors.join(" | ").slice(0, 300));
+  ctx.window.close();
+}
+
 async function runDev() {
   const ctx = await openPanel("dev");
   await boot(ctx);
@@ -361,6 +478,9 @@ async function runDev() {
   await runGated("no-role");
   await runGated("offline");
   await runDevToStudent();
+  await runExternalSwitch();
+  await runSlowSave();
+  await runSinkBinding();
   await runDev();
 
   console.log(results.join("\n"));
