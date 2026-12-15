@@ -10,7 +10,9 @@
  * developer checkout (which keeps the controls) passed every smoke run.
  *
  * It always packages a fresh friends ZIP first (bash scripts/package-store.sh
- * --friends), so a stale archive can never be the thing that passes.
+ * --friends), so a stale archive can never be the thing that passes. The ZIP is
+ * built into a temp dir (FA_DIST_DIR), so npm test never deletes or rewrites
+ * the real release ZIP in dist/. A snapshot of dist/ proves it.
  *
  * Run: node scripts/test-friends-panel.js   (also the last step of npm test)
  */
@@ -23,13 +25,26 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 const ROOT = path.resolve(__dirname, "..");
 const version = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8")).version;
-const archive = path.join(ROOT, "dist", `focus-agent-${version}-friends.zip`);
+const realDist = path.join(ROOT, "dist");
 
-// Always build fresh: delete any older ZIP, then package from the working tree.
-fs.rmSync(archive, { force: true });
-const packOut = execFileSync("bash", ["scripts/package-store.sh", "--friends"], { cwd: ROOT, encoding: "utf8" });
+/** Names, sizes and mtimes of everything in dist/ ("absent" when the folder is missing). */
+function distSnapshot() {
+  if (!fs.existsSync(realDist)) return "absent";
+  return fs.readdirSync(realDist).sort().map((name) => {
+    const st = fs.statSync(path.join(realDist, name));
+    return `${name}:${st.size}:${st.mtimeMs}`;
+  }).join("|");
+}
+const distBefore = distSnapshot();
+
+// Always build fresh into an empty temp dir (absolute: the packager zips from inside its stage dir).
+const DIST_TMP = fs.mkdtempSync(path.join(os.tmpdir(), "focus-friends-dist-"));
+process.on("exit", () => fs.rmSync(DIST_TMP, { recursive: true, force: true }));
+const archive = path.join(DIST_TMP, `focus-agent-${version}-friends.zip`);
+const packOut = execFileSync("bash", ["scripts/package-store.sh", "--friends"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, FA_DIST_DIR: DIST_TMP } });
 assert.ok(packOut.includes(`packaged (friends): ${archive}`), `packager must report ${archive}; got: ${packOut.slice(-300)}`);
 assert.ok(fs.existsSync(archive), `friends archive must exist after packaging: ${archive}`);
+assert.equal(distSnapshot(), distBefore, "packaging must not touch the real dist/ folder");
 const archiveSha = require("node:crypto").createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
 
 // Extract the real archive so every file under test is the shipped one.
@@ -194,6 +209,8 @@ async function openPanel() {
   check("reopen: coach settings restored into the controls", Boolean($("coach-speaks-toggle")?.checked && $("video-frames-toggle")?.checked) && $("bridge-url")?.value === "https://coach.example.test");
   check("reopen: assignments render", window.document.querySelectorAll("#today-list .card").length > 0);
   window.close();
+
+  check("dist: real release folder untouched", distSnapshot() === distBefore);
 
   console.log(`friends panel regression — ${path.basename(archive)} sha256:${archiveSha}`);
   console.log(results.join("\n"));
