@@ -25,6 +25,7 @@ let settings = {};      // cached FA.store.getSettings()
 let timerInterval = null;
 let timeBudget = 0;     // minutes chosen on the "tonight I have" row (0 = all)
 let view = "list";
+let statsInput = null; // last sessions/commitments renderStats saw, so the patterns fold can ask the coach later
 
 /** The assignment being worked in State B. */
 let current = null;     // { assignment, steps: [], thread: [], awaitingDraft: false }
@@ -59,6 +60,7 @@ function showView(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   document.querySelectorAll(".dock .tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name || (name === "work" && b.dataset.view === "list") || (name === "done" && b.dataset.view === "list")));
   if (name === "chat") setTimeout(() => $("chat-input")?.focus(), 50);
+  if (name === "you") loadCoachPatterns();
   $("more-btn").textContent = name === "more" ? "◂" : "⚙";
   $("more-btn").title = name === "more" ? "Back" : "Settings";
   window.scrollTo({ top: 0 });
@@ -73,6 +75,11 @@ document.querySelectorAll(".dock .tab").forEach((b) =>
     } else showView(b.dataset.view);
   })
 );
+
+// Expanding "Your patterns" is the moment the student asks to see the coach's insights.
+$("patterns-fold")?.addEventListener("toggle", () => {
+  if ($("patterns-fold").open) loadCoachPatterns();
+});
 
 /**
  * 🖍 in the header: make the page you're on highlightable right now.
@@ -3891,6 +3898,27 @@ function renderClasses() {
   }
 }
 
+function renderPatternInsights(lines, fromClaude) {
+  const autopsy = $("autopsy");
+  autopsy.innerHTML = "";
+  for (const line of lines) {
+    const el = document.createElement("div");
+    el.className = "insight";
+    el.textContent = (fromClaude ? "🧠 " : "") + line;
+    autopsy.appendChild(el);
+  }
+}
+
+// The coach autopsy is a paid call whose only output is the "Your patterns" fold,
+// so it runs only while the student can see that fold. lib/ai.js still dedupes
+// identical payloads for an hour.
+function loadCoachPatterns() {
+  if (FA.coachBrain !== "claude" || !statsInput || statsInput.sessions.length < 3) return;
+  if (view !== "you" || $("patterns-fold")?.open !== true) return;
+  const { sessions, commitments } = statsInput;
+  Promise.resolve(FA.coach.autopsy(sessions, commitments)).then((lines) => renderPatternInsights(lines, true)).catch(() => {});
+}
+
 function renderStats(sessions, commitments) {
   const weekAgo = Date.now() - 7 * 86400000;
   const thisWeek = sessions.filter((s) => s.endedAt > weekAgo);
@@ -3909,20 +3937,9 @@ function renderStats(sessions, commitments) {
     $("stat-cards").appendChild(el);
   }
 
-  const autopsy = $("autopsy");
-  const renderInsights = (lines, fromClaude) => {
-    autopsy.innerHTML = "";
-    for (const line of lines) {
-      const el = document.createElement("div");
-      el.className = "insight";
-      el.textContent = (fromClaude ? "🧠 " : "") + line;
-      autopsy.appendChild(el);
-    }
-  };
-  renderInsights(new FA.MockCoach().autopsy(sessions, commitments), false);
-  if (FA.coachBrain === "claude" && sessions.length >= 3) {
-    Promise.resolve(FA.coach.autopsy(sessions, commitments)).then((lines) => renderInsights(lines, true)).catch(() => {});
-  }
+  renderPatternInsights(new FA.MockCoach().autopsy(sessions, commitments), false);
+  statsInput = { sessions, commitments };
+  loadCoachPatterns();
 
   $("chart-daily").innerHTML = FA.barChart(FA.minutesPerDay(sessions, 14), { unit: " min" });
   $("chart-hours").innerHTML = FA.barChart(FA.sessionsByHour(sessions), { unit: " min", color: "#6ee7a8" });
