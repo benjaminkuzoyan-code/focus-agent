@@ -4167,10 +4167,15 @@ $("auto-done-toggle")?.addEventListener("change", async (e) => {
 for (const [id, key] of [["bridge-url", "bridgeUrl"], ["bridge-token", "bridgeToken"]]) {
   $(id).addEventListener("change", async (e) => {
     const value = e.target.value.trim();
-    await FA.store.setSettings({ [key]: value });
+    // The cache moves first, synchronously: bridgeCall reads the new value from
+    // storage as soon as the write lands, so the old authorization has to die
+    // before that. If the write fails the cache is ahead of storage, which only
+    // keeps the gate closed (fail closed).
     settings[key] = value;
+    FA.resetBridgeAuth();
     $("brain-badge").textContent = "🧠 checking…";
     applyRoleUI();          // the old authorization is void the moment the server or code changes
+    await FA.store.setSettings({ [key]: value });
     await FA.initCoach();
     applyRoleUI();          // and only the fresh answer can restore it
     renderBrainBadge();
@@ -4244,10 +4249,37 @@ $("google-btn").addEventListener("click", async () => {
   }
 });
 
+/**
+ * Another panel or window changed the coach server or access code. Whatever
+ * this panel was granted (dev role, voice) was granted for the OLD pair, and
+ * bridgeCall now reads the new pair from storage, so the gate must close
+ * before this panel's next request, not after the next health probe.
+ */
+function onBridgeSettingsChanged(change) {
+  const old = change.oldValue || {};
+  const next = change.newValue || {};
+  if (FA.bridgeSig(old.bridgeUrl, old.bridgeToken) === FA.bridgeSig(next.bridgeUrl, next.bridgeToken)) return; // unrelated settings write
+  const nextSig = FA.bridgeSig(next.bridgeUrl, next.bridgeToken);
+  const own = nextSig === FA.bridgeSig(settings?.bridgeUrl, settings?.bridgeToken);
+  if (own && (!FA.bridgeHealth || FA.bridgeHealth.sig === nextSig)) return; // this panel's own save: it already reset auth and probes itself
+  settings.bridgeUrl = next.bridgeUrl || "";
+  settings.bridgeToken = next.bridgeToken || "";
+  FA.resetBridgeAuth();
+  if ($("bridge-url")) $("bridge-url").value = settings.bridgeUrl;
+  if ($("bridge-token")) $("bridge-token").value = settings.bridgeToken;
+  $("brain-badge").textContent = "🧠 checking…";
+  applyRoleUI();
+  FA.initCoach().then(() => {
+    applyRoleUI();
+    renderBrainBadge();
+  });
+}
+
 // The selection toolbar (on pages) and the worker's detectors append to the
 // assignment's thread; pick that up live instead of waiting for a re-open.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
+  if (changes.settings) onBridgeSettingsChanged(changes.settings);
   if (changes.googleAuthState) renderGoogleChip();
   if (changes.assignmentMeta && current) {
     const m = changes.assignmentMeta.newValue?.[current.assignment.id];
