@@ -242,6 +242,24 @@ async function directCalls(ctx) {
   })()`);
 }
 
+const VOICE_IDS = ["voice-fold", "voice-list", "voice-paste", "voice-file", "voice-doc", "voice-import-guide", "voice-auto-toggle", "voice-rebuild"];
+const foldHidden = (ctx) => { const f = ctx.$("voice-fold"); return Boolean(f) && f.hidden === true; };
+
+/** Click every voice button a person could reach and prove nothing was collected or uploaded. */
+async function pokeVoiceButtons(ctx) {
+  const { $, window } = ctx;
+  const words = Array.from({ length: 100 }, (_, i) => `poke${i}`).join(" ");
+  $("voice-paste").click();
+  await sleep(50);
+  $("voice-textarea").value = words;
+  $("voice-paste").click();
+  $("voice-rebuild").click();
+  await sleep(1300);
+  check(`${ctx.name}: voice buttons collect nothing`,
+    JSON.stringify(ctx.store.voiceSamples) === ctx.seedSamplesJson && ctx.coach.every((r) => r.method !== "voiceProfile"),
+    `${(ctx.store.voiceSamples || []).length} samples, ${ctx.coach.filter((r) => r.method === "voiceProfile").length} voiceProfile request(s)`);
+}
+
 const results = [];
 const check = (name, ok, extra = "") => results.push(`${ok ? "✓" : "✗"} ${name}${extra && !ok ? " — " + extra : ""}`);
 
@@ -283,6 +301,16 @@ async function runGated(name) {
     check("student: direct voiceProfile call never reaches the coach", profile === null && ctx.coach.every((r) => r.method !== "voiceProfile"), `result ${JSON.stringify(profile)}`);
   }
   gatedChecks(ctx, flow);
+  if (name === "friends") {
+    check("friends: stale answer mode reset to tutor", ctx.store.settings?.mode === "tutor", `mode ${ctx.store.settings?.mode}`);
+    const modes = chatReqs(ctx).map((r) => r.payload.mode);
+    check("friends: chat payloads say mode tutor", modes.length > 0 && modes.every((m) => m === "tutor"), `modes ${modes.join(",")}`);
+    const left = VOICE_IDS.filter((id) => ctx.$(id));
+    check("friends: no voice control survives", left.length === 0, left.join(", "));
+  } else {
+    check(`${name}: voice fold hidden`, foldHidden(ctx), ctx.$("voice-fold") ? "fold visible" : "no #voice-fold element");
+    if (name === "student") await pokeVoiceButtons(ctx);
+  }
   ctx.window.close();
 }
 
@@ -301,6 +329,7 @@ async function runDevToStudent() {
   await sayGeneral(ctx);
   const flow = await workAndFinish(ctx);
   gatedChecks(ctx, flow);
+  check("dev→student: voice fold hidden after the switch", foldHidden(ctx), ctx.$("voice-fold") ? "fold visible" : "no #voice-fold element");
   ctx.window.close();
 }
 
@@ -321,6 +350,7 @@ async function runDev() {
   await directCalls(ctx);
   const ws = ctx.coach.slice(before).find((r) => r.method === "writeStep");
   check("dev: direct writeStep carries voice", withCanary(ws));
+  check("dev: voice fold visible", Boolean(ctx.$("voice-fold")) && ctx.$("voice-fold").hidden === false, ctx.$("voice-fold") ? "fold hidden" : "no #voice-fold element");
   check("dev: no uncaught errors", ctx.errors.length === 0, ctx.errors.join(" | ").slice(0, 300));
   ctx.window.close();
 }

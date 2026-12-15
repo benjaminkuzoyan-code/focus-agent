@@ -40,7 +40,7 @@ const buildJson = fs.readFileSync(path.join(EXTRACT, "build.json"), "utf8");
 assert.equal(JSON.parse(buildJson).build, "friends", "archive build flag must say friends");
 const html = fs.readFileSync(path.join(EXTRACT, "sidepanel/panel.html"), "utf8");
 
-const DEV_CONTROLS = ["dev-toggle", "dev-mode-row", "dev-badge", "dev-fold", "mode-select", "nightly-toggle", "autopilot-toggle", "auto-done-toggle", "voice-drive"];
+const DEV_CONTROLS = ["dev-toggle", "dev-mode-row", "dev-badge", "dev-fold", "mode-select", "nightly-toggle", "autopilot-toggle", "auto-done-toggle", "voice-drive", "voice-fold", "voice-paste", "voice-file", "voice-doc", "voice-import-guide", "voice-auto-toggle", "voice-rebuild"];
 const STUDENT_CONTROLS = ["coach-speaks-toggle", "video-frames-toggle", "bridge-url", "bridge-token", "google-btn", "annotate-btn", "refresh-btn"];
 
 /** One fake chrome.* + storage shared across "reopens" so saved settings survive. */
@@ -152,7 +152,7 @@ async function openPanel() {
   check("startup: no .dev element survives", window.document.querySelectorAll(".dev").length === 0, `${window.document.querySelectorAll(".dev").length} left`);
   check("startup: student settings remain", STUDENT_CONTROLS.every((id) => $(id)), STUDENT_CONTROLS.filter((id) => !$(id)).join(", ") || "all present");
   check("startup: coach-speech + video rows are not inside a developer row", ["coach-speaks-toggle", "video-frames-toggle"].every((id) => $(id) && !$(id).closest(".dev")));
-  check("startup: saved developer flags cleared", ["devMode", "autopilot", "autoDone", "nightlyPlan"].every((k) => store.settings[k] === false), JSON.stringify(store.settings));
+  check("startup: saved developer flags cleared", ["devMode", "autopilot", "autoDone", "nightlyPlan"].every((k) => store.settings[k] === false) && store.settings.mode === "tutor", JSON.stringify(store.settings));
   const cards = window.document.querySelectorAll("#today-list .card");
   check("startup: cached assignments render", cards.length > 0, `${cards.length} cards`);
   check("startup: list view active", $("view-list").classList.contains("active"));
@@ -183,7 +183,7 @@ async function openPanel() {
   check("settings: coach speaks + video frames persisted", store.settings.coachSpeaksUp === true && store.settings.videoFrames === true, JSON.stringify({ coachSpeaksUp: store.settings.coachSpeaksUp, videoFrames: store.settings.videoFrames }));
   check("settings: coach link persisted", store.settings.bridgeUrl === "https://coach.example.test");
   check("settings: saving produced no errors", noErrors(errors), errors.join(" | ").slice(0, 300));
-  check("settings: developer flags still off after saves", ["devMode", "autopilot", "autoDone", "nightlyPlan"].every((k) => !store.settings[k]));
+  check("settings: developer flags still off after saves", ["devMode", "autopilot", "autoDone", "nightlyPlan"].every((k) => !store.settings[k]) && store.settings.mode === "tutor");
 
   // 4. Reopen the panel (new document, same storage) — the saved settings come back, still no dev controls
   window.close();
