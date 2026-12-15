@@ -3257,9 +3257,22 @@ $("debug-btn").addEventListener("click", copyDebugInfo);
 /* ------------------------------------------------------------------ *
  * Your writing voice — samples in, profile out, every writing prompt uses it
  * ------------------------------------------------------------------ */
+/**
+ * Stored excerpts must not sit in the DOM, even hidden, unless voice is
+ * allowed: a gated panel (student, no role, offline, a just-switched server)
+ * has no business holding the student's writing in its page.
+ */
+function clearVoiceFold() {
+  $("voice-list")?.replaceChildren();
+  if ($("voice-profile")) $("voice-profile").textContent = "";
+  if ($("voice-guide-note")) $("voice-guide-note").textContent = "";
+}
+
 async function renderVoice() {
   if (!$("voice-fold")) return; // friends build: the fold is removed at boot
+  if (!FA.voice.allowed()) return clearVoiceFold();
   const [samples, guide, profile] = await Promise.all([FA.voice.samples(), FA.voice.guide(), FA.voice.profile()]);
+  if (!FA.voice.allowed()) return clearVoiceFold(); // the gate closed while storage was read
   const list = $("voice-list");
   list.innerHTML = "";
   for (const s of samples) {
@@ -4175,9 +4188,11 @@ for (const [id, key] of [["bridge-url", "bridgeUrl"], ["bridge-token", "bridgeTo
     FA.resetBridgeAuth();
     $("brain-badge").textContent = "🧠 checking…";
     applyRoleUI();          // the old authorization is void the moment the server or code changes
+    renderVoice();          // a lost role wipes the voice fold at once
     await FA.store.setSettings({ [key]: value });
     await FA.initCoach();
     applyRoleUI();          // and only the fresh answer can restore it
+    renderVoice();          // a regained dev role fills it again
     renderBrainBadge();
   });
 }
@@ -4269,8 +4284,10 @@ function onBridgeSettingsChanged(change) {
   if ($("bridge-token")) $("bridge-token").value = settings.bridgeToken;
   $("brain-badge").textContent = "🧠 checking…";
   applyRoleUI();
+  renderVoice();
   FA.initCoach().then(() => {
     applyRoleUI();
+    renderVoice();
     renderBrainBadge();
   });
 }
