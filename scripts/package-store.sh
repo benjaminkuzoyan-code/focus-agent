@@ -18,7 +18,8 @@ BUILD="store"
 [ "${1:-}" = "--friends" ] && BUILD="friends"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DIST="$ROOT/dist"
+# FA_DIST_DIR lets tests build into a temp dir so they never overwrite a real release ZIP in dist/.
+DIST="${FA_DIST_DIR:-$ROOT/dist}"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
