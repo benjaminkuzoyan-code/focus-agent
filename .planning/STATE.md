@@ -5,10 +5,10 @@ current_phase: 1
 current_phase_name: Stable Extension ID + OAuth Hardening
 status: paused
 stopped_at: User paused at 01-04 Task 2 — owner OAuth acceptance pending
-last_updated: "2026-12-15T06:17:38.585Z"
+last_updated: "2026-12-15T06:28:17.948Z"
 last_activity: 2026-12-14
 last_activity_desc: Implementation, review and both release packages verified; owner OAuth acceptance pending
-state_head: ccda8283c107013164799a1c327ee0cdf24f7b31
+state_head: 42eb7975ade908b4cf57ebceec2c88c0cd630927
 progress:
   total_phases: 6
   completed_phases: 0
@@ -31,7 +31,7 @@ Phase: 1 (Stable Extension ID + OAuth Hardening) — AWAITING LIVE ACCEPTANCE
 Next up after Phase 1: Phase 1.5 (Fly.io Coach Hosting + Pilot Smoke Test) — roadmapped, not yet discussed/planned
 Plan: 4 of 4
 Status: Paused by user; 3/4 plans complete; 01-04 Task 2 awaits owner evidence
-Last activity: 2026-12-14 - Completed quick task 261214-h15: Gate writing-voice upload and use to the current dev role
+Last activity: 2026-12-14 - Completed quick task 261214-uyp: Run autopsy only when Your patterns is open
 
 Phase 1 progress: 3/4 plans complete; final plan 1/2 tasks complete. Milestone phases complete: 0/6.
 
@@ -118,6 +118,7 @@ Recent decisions affecting current work:
 | 261214-ggg | Fix friends-build boot crash in the 0.9.0 side panel | 2026-12-14 | e76a89f | [261214-ggg-fix-friends-build-boot-crash-in-the-0-9-](./quick/261214-ggg-fix-friends-build-boot-crash-in-the-0-9-/) |
 | 261214-gp2 | Get UI smoke tests green and into the npm test gate (paper-mode clock fix) | 2026-12-14 | bf5c03e | [261214-gp2-get-ui-smoke-tests-green-and-into-the-np](./quick/261214-gp2-get-ui-smoke-tests-green-and-into-the-np/) |
 | 261214-h15 | Gate writing-voice upload and use to the current dev role | 2026-12-14 | ccda828 | [261214-h15-gate-writing-voice-upload-and-use-to-the](./quick/261214-h15-gate-writing-voice-upload-and-use-to-the/) |
+| 261214-uyp | Run autopsy only when Your patterns is open | 2026-12-14 | 42eb797 | [261214-uyp-run-autopsy-only-when-your-patterns-is-o](./quick/261214-uyp-run-autopsy-only-when-your-patterns-is-o/) |
 
 ## Deferred Items
 
