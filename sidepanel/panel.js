@@ -181,6 +181,8 @@ function applyRoleUI() {
   if (devRow) devRow.hidden = !dev;   // students never see a "developer mode" row at all
   const devFold = $("dev-fold");
   if (devFold) devFold.hidden = !dev; // …nor an empty "Developer" group
+  const voiceFold = $("voice-fold");
+  if (voiceFold) voiceFold.hidden = !dev; // writing voice leaves the device: developer-only, same role check as the voice gate
   document.body.classList.toggle("dev", devAllowed());
 }
 
@@ -3249,6 +3251,7 @@ $("debug-btn").addEventListener("click", copyDebugInfo);
  * Your writing voice — samples in, profile out, every writing prompt uses it
  * ------------------------------------------------------------------ */
 async function renderVoice() {
+  if (!$("voice-fold")) return; // friends build: the fold is removed at boot
   const [samples, guide, profile] = await Promise.all([FA.voice.samples(), FA.voice.guide(), FA.voice.profile()]);
   const list = $("voice-list");
   list.innerHTML = "";
@@ -3279,9 +3282,10 @@ let voiceRebuildTimer = null;
 function scheduleVoiceRebuild() {
   clearTimeout(voiceRebuildTimer);
   voiceRebuildTimer = setTimeout(async () => {
-    $("voice-rebuild").textContent = "building…";
+    const btn = $("voice-rebuild");
+    if (btn) btn.textContent = "building…";
     await FA.voice.rebuild();
-    $("voice-rebuild").textContent = "rebuild";
+    if (btn) btn.textContent = "rebuild";
     renderVoice();
   }, 800);
 }
@@ -3295,6 +3299,7 @@ async function addVoiceSample(title, text, source) {
 }
 
 $("voice-paste").addEventListener("click", async () => {
+  if (!voiceAllowed()) return;
   const ta = $("voice-textarea");
   if (ta.classList.contains("hidden")) {
     ta.classList.remove("hidden");
@@ -3312,6 +3317,7 @@ $("voice-paste").addEventListener("click", async () => {
 });
 $("voice-file").addEventListener("click", () => $("voice-input").click());
 $("voice-input").addEventListener("change", async (e) => {
+  if (!voiceAllowed()) return;
   const files = [...(e.target.files || [])];
   e.target.value = "";
   for (const file of files) {
@@ -3326,6 +3332,7 @@ $("voice-input").addEventListener("change", async (e) => {
   }
 });
 $("voice-doc").addEventListener("click", async () => {
+  if (!voiceAllowed()) return;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url || !/docs\.google\.com\/document\/d\//.test(tab.url)) {
     $("voice-guide-note").textContent = "open one of your Google Docs in the active tab first";
@@ -3340,6 +3347,7 @@ $("voice-doc").addEventListener("click", async () => {
   }
 });
 $("voice-drive")?.addEventListener("click", async () => {
+  if (!voiceAllowed()) return;
   const box = $("voice-drive-list");
   if (!box.classList.contains("hidden")) {
     box.classList.add("hidden");
@@ -3370,6 +3378,7 @@ $("voice-drive")?.addEventListener("click", async () => {
   }
 });
 $("voice-import-guide").addEventListener("click", async () => {
+  if (!voiceAllowed()) return;
   const note = $("voice-guide-note");
   note.textContent = "importing…";
   try {
@@ -3392,7 +3401,10 @@ $("voice-auto-toggle").addEventListener("change", async (e) => {
   await FA.store.setSettings({ voiceAuto: e.target.checked });
   settings.voiceAuto = e.target.checked;
 });
-$("voice-rebuild").addEventListener("click", scheduleVoiceRebuild);
+$("voice-rebuild").addEventListener("click", () => {
+  if (!voiceAllowed()) return;
+  scheduleVoiceRebuild();
+});
 
 /**
  * Auto-learn: when an essay/project is finished and it has a doc the student
@@ -4279,7 +4291,9 @@ async function showPendingDone(pd) {
  * The friends/pilot build ships a build.json ({"build":"friends"}); on that
  * build every developer control is removed from the page at boot and the
  * saved developer flag is cleared. The server refuses developer methods for
- * student codes regardless -- this just keeps the UI honest.
+ * student codes regardless -- this just keeps the UI honest. A stale stored
+ * "answer" mode is saved back as "tutor" too, since answer mode attaches
+ * the writing voice to every chat.
  */
 async function applyBuildFlag() {
   try {
@@ -4288,10 +4302,12 @@ async function applyBuildFlag() {
     const { build } = await res.json();
     if (build !== "friends") return;
     document.body.classList.add("friends-build");
-    document.querySelectorAll(".dev, #dev-mode-row, #dev-badge, #dev-fold").forEach((el) => el.remove());
+    document.querySelectorAll(".dev, #dev-mode-row, #dev-badge, #dev-fold, #voice-fold").forEach((el) => el.remove());
     $("mode-select")?.closest(".settings-row")?.remove();
     const s = await FA.store.getSettings();
-    if (s.devMode || s.autopilot || s.autoDone || s.nightlyPlan) await FA.store.setSettings({ devMode: false, autopilot: false, autoDone: false, nightlyPlan: false });
+    if (s.devMode || s.autopilot || s.autoDone || s.nightlyPlan || (s.mode && s.mode !== "tutor")) {
+      await FA.store.setSettings({ mode: "tutor", devMode: false, autopilot: false, autoDone: false, nightlyPlan: false });
+    }
   } catch {
     /* no build.json = developer checkout */
   }
