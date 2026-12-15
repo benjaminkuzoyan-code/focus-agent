@@ -5,10 +5,10 @@ current_phase: 1
 current_phase_name: Stable Extension ID + OAuth Hardening
 status: paused
 stopped_at: User paused at 01-04 Task 2 — owner OAuth acceptance pending
-last_updated: "2026-12-15T06:28:17.948Z"
+last_updated: "2026-12-15T06:53:21.447Z"
 last_activity: 2026-12-14
 last_activity_desc: Implementation, review and both release packages verified; owner OAuth acceptance pending
-state_head: 42eb7975ade908b4cf57ebceec2c88c0cd630927
+state_head: 553f12a4d67f37e80ecb8170497de0526bc51d43
 progress:
   total_phases: 6
   completed_phases: 0
@@ -31,7 +31,7 @@ Phase: 1 (Stable Extension ID + OAuth Hardening) — AWAITING LIVE ACCEPTANCE
 Next up after Phase 1: Phase 1.5 (Fly.io Coach Hosting + Pilot Smoke Test) — roadmapped, not yet discussed/planned
 Plan: 4 of 4
 Status: Paused by user; 3/4 plans complete; 01-04 Task 2 awaits owner evidence
-Last activity: 2026-12-14 - Completed quick task 261214-uyp: Run autopsy only when Your patterns is open
+Last activity: 2026-12-14 - Completed quick task 261214-v9z: Address Codex review findings on the cleanup branch
 
 Phase 1 progress: 3/4 plans complete; final plan 1/2 tasks complete. Milestone phases complete: 0/6.
 
@@ -119,6 +119,7 @@ Recent decisions affecting current work:
 | 261214-gp2 | Get UI smoke tests green and into the npm test gate (paper-mode clock fix) | 2026-12-14 | bf5c03e | [261214-gp2-get-ui-smoke-tests-green-and-into-the-np](./quick/261214-gp2-get-ui-smoke-tests-green-and-into-the-np/) |
 | 261214-h15 | Gate writing-voice upload and use to the current dev role | 2026-12-14 | ccda828 | [261214-h15-gate-writing-voice-upload-and-use-to-the](./quick/261214-h15-gate-writing-voice-upload-and-use-to-the/) |
 | 261214-uyp | Run autopsy only when Your patterns is open | 2026-12-14 | 42eb797 | [261214-uyp-run-autopsy-only-when-your-patterns-is-o](./quick/261214-uyp-run-autopsy-only-when-your-patterns-is-o/) |
+| 261214-v9z | Address Codex review: bind voice auth to request config, stale autopsy, voice copy, isolated test ZIP | 2026-12-14 | 553f12a | [261214-v9z-address-codex-review-bind-voice-auth-to-](./quick/261214-v9z-address-codex-review-bind-voice-auth-to-/) |
 
 ## Deferred Items
 
