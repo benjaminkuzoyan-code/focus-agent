@@ -25,6 +25,10 @@
  * check the sink on its own (a forced-open gate must still not send voice to a
  * server+code the dev answer was not granted for).
  *
+ * Also proves the voice fold holds no stored sample text in its DOM (even
+ * hidden) unless voice is allowed, and that its copy admits samples are sent
+ * to the coach server.
+ *
  * Run: node scripts/test-voice-gate.js   (part of npm test)
  */
 const assert = require("node:assert/strict");
@@ -274,6 +278,13 @@ const clearLogs = (ctx) => { ctx.coach.length = 0; ctx.calls.length = 0; ctx.hea
 const FOUR = ["chat", "writeStep", "answerAll", "editDoc"];
 const hasAllFour = (reqs) => FOUR.every((m) => reqs.some((r) => r.method === m));
 
+/** True when the voice fold's DOM holds no stored sample chips, profile text or canary (hidden DOM still counts). */
+function foldHoldsNoVoice(ctx) {
+  const fold = ctx.$("voice-fold");
+  const list = ctx.$("voice-list");
+  return Boolean(fold) && Boolean(list) && list.children.length === 0 && !fold.outerHTML.includes(CANARY);
+}
+
 const VOICE_IDS = ["voice-fold", "voice-list", "voice-paste", "voice-file", "voice-doc", "voice-import-guide", "voice-auto-toggle", "voice-rebuild"];
 const foldHidden = (ctx) => { const f = ctx.$("voice-fold"); return Boolean(f) && f.hidden === true; };
 
@@ -341,6 +352,7 @@ async function runGated(name) {
     check("friends: no voice control survives", left.length === 0, left.join(", "));
   } else {
     check(`${name}: voice fold hidden`, foldHidden(ctx), ctx.$("voice-fold") ? "fold visible" : "no #voice-fold element");
+    check(`${name}: voice fold holds no stored voice`, foldHoldsNoVoice(ctx), `${ctx.$("voice-list")?.children.length} chip(s), canary ${ctx.$("voice-fold")?.outerHTML.includes(CANARY)}`);
     if (name === "student") await pokeVoiceButtons(ctx);
   }
   ctx.window.close();
@@ -362,6 +374,7 @@ async function runDevToStudent() {
   const flow = await workAndFinish(ctx);
   gatedChecks(ctx, flow);
   check("dev→student: voice fold hidden after the switch", foldHidden(ctx), ctx.$("voice-fold") ? "fold visible" : "no #voice-fold element");
+  check("dev→student: voice fold holds no stored voice after the switch", foldHoldsNoVoice(ctx));
   ctx.window.close();
 }
 
@@ -394,6 +407,7 @@ async function runExternalSwitch() {
     return h?.role === "student" && h.sig === ctx.window.FA.bridgeSig(BRIDGE2, "student-code");
   }, 5000);
   check("external: role re-checked for the new server", rechecked, JSON.stringify(ctx.window.FA.bridgeHealth));
+  check("external: voice fold holds no stored voice after the switch", foldHoldsNoVoice(ctx));
   check("external: no uncaught errors", ctx.errors.length === 0, ctx.errors.join(" | ").slice(0, 300));
   ctx.window.close();
 }
@@ -467,6 +481,9 @@ async function runDev() {
   await directCalls(ctx);
   const ws = ctx.coach.slice(before).find((r) => r.method === "writeStep");
   check("dev: direct writeStep carries voice", withCanary(ws));
+  check("dev: voice list shows the stored samples", ctx.window.document.querySelectorAll("#voice-list .file-chip").length >= 2);
+  const foldText = ctx.$("voice-fold")?.textContent || "";
+  check("dev: voice fold says samples go to the coach server", foldText.includes("sent to your coach server") && !foldText.includes("Stays on this device"));
   check("dev: voice fold visible", Boolean(ctx.$("voice-fold")) && ctx.$("voice-fold").hidden === false, ctx.$("voice-fold") ? "fold hidden" : "no #voice-fold element");
   check("dev: no uncaught errors", ctx.errors.length === 0, ctx.errors.join(" | ").slice(0, 300));
   ctx.window.close();

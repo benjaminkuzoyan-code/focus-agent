@@ -13,6 +13,9 @@
  * Each closed-state step first logs a new session, so a fresh payload would
  * miss the 60-minute cache. That means the cache cannot hide an ungated call.
  *
+ * Step 10 proves out-of-order answers: two overlapping autopsy requests where
+ * the older one answers last must never overwrite the newer insights.
+ *
  * Run: node scripts/test-autopsy-gate.js   (part of npm test)
  */
 const fs = require("node:fs");
@@ -50,7 +53,7 @@ function makeSession(i) {
 }
 
 async function openPanel() {
-  const ctx = { store: {}, coach: [] };
+  const ctx = { store: {}, coach: [], autopsyPlan: new Map(), autopsyAnswered: [] };
   const changeListeners = [];
   const store = ctx.store;
   const emit = (changes) => changeListeners.forEach((fn) => { try { fn(changes, "local"); } catch (e) { errors.push("onChanged: " + e.stack); } });
@@ -112,7 +115,13 @@ async function openPanel() {
         if (u.endsWith("/coach") && opts.method === "POST") {
           const { method, payload } = JSON.parse(body);
           ctx.coach.push({ method, payload });
-          if (method === "autopsy") return json({ ok: true, result: { insights: ["bridge insight A"] } });
+          if (method === "autopsy") {
+            const n = payload.data.sessions.length;
+            const plan = ctx.autopsyPlan.get(n);
+            if (plan) await sleep(plan.delayMs);
+            ctx.autopsyAnswered.push(n);
+            return json({ ok: true, result: { insights: [plan ? plan.line : "bridge insight A"] } });
+          }
           return json({ ok: false, error: "not mocked" });
         }
         throw new Error("blocked: " + u);
@@ -231,6 +240,28 @@ async function openPanel() {
 
   // 9. Totals
   check("total paid autopsy requests: 2", autopsyCount() === 2, `${autopsyCount()} request(s)`);
+
+  // 10. Out of order: an older request answering last must not win
+  tab("you");
+  await sleep(300);
+  if (!fold.open) summary.click();
+  await sleep(300);
+  const n = store.sessions.length;
+  ctx.autopsyPlan.set(n + 1, { delayMs: 2500, line: "stale insight OLD" });
+  ctx.autopsyPlan.set(n + 2, { delayMs: 0, line: "fresh insight NEW" });
+  ctx.autopsyAnswered.length = 0;
+  await logSession();
+  await refresh();
+  await logSession();
+  await refresh();
+  await waitFor(() => ctx.autopsyAnswered.includes(n + 1) && ctx.autopsyAnswered.includes(n + 2), 5000);
+  await sleep(200);
+  check("out-of-order: both overlapping requests answered, older one last",
+    ctx.autopsyAnswered.includes(n + 1) && ctx.autopsyAnswered.includes(n + 2) && ctx.autopsyAnswered.indexOf(n + 2) < ctx.autopsyAnswered.indexOf(n + 1),
+    `answered ${ctx.autopsyAnswered.join(",")}`);
+  check("out-of-order: newest coach insights stay shown",
+    $("autopsy").textContent.includes("🧠 fresh insight NEW") && !$("autopsy").textContent.includes("stale insight OLD"),
+    $("autopsy").textContent.slice(0, 120));
   check("no uncaught errors", errors.length === 0, errors.join(" | ").slice(0, 300));
 
   console.log(results.join("\n"));
