@@ -4,7 +4,8 @@
   "private": true,
   "description": "Focus Agent: a Chrome side-panel coach that reads a student's school portal and helps them start homework. Tutor, never a ghostwriter.",
   "scripts": {
-    "test": "python3 scripts/security_tests.py && node scripts/test-panel-boundary.js && node scripts/test-background.js && node scripts/test-docops.js && node scripts/test-google-auth.js && node scripts/test-oauth-package.js",
+    "test": "python3 scripts/security_tests.py && node scripts/test-panel-boundary.js && node scripts/test-background.js && node scripts/test-docops.js && node scripts/test-google-auth.js && node scripts/test-oauth-package.js && node scripts/test-chat-history.js && node scripts/test-coach-cache.js && node scripts/test-coursework.js && node scripts/test-study-intent.js && node scripts/test-missing-flags.js && node scripts/test-friends-panel.js && node scripts/test-voice-gate.js && node scripts/test-autopsy-gate.js && node scripts/test-study-guide.js && node scripts/test-website.js && node scripts/test-website-package.js && npm run smoke",
+    "check:browser": "node scripts/browser-check.mjs",
     "smoke": "node scripts/smoke-panel.js && node scripts/smoke-toolbar.js",
     "package": "bash scripts/package-store.sh",
     "package:friends": "bash scripts/package-store.sh --friends"

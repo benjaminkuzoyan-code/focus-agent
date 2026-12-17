@@ -5,10 +5,10 @@ current_phase: 1
 current_phase_name: Stable Extension ID + OAuth Hardening
 status: paused
 stopped_at: User paused at 01-04 Task 2 — owner OAuth acceptance pending
-last_updated: "2026-09-25T00:05:00.505Z"
-last_activity: 2026-09-24
+last_updated: "2026-12-17T04:57:32.182Z"
+last_activity: 2026-12-14
 last_activity_desc: Implementation, review and both release packages verified; owner OAuth acceptance pending
-state_head: 60bcbebf0a5b2116b75db34d710aec22741a1392
+state_head: 92c21bb7b35f770a275d55fd02312821fcf63b7d
 progress:
   total_phases: 6
   completed_phases: 0
@@ -31,7 +31,7 @@ Phase: 1 (Stable Extension ID + OAuth Hardening) — AWAITING LIVE ACCEPTANCE
 Next up after Phase 1: Phase 1.5 (Fly.io Coach Hosting + Pilot Smoke Test) — roadmapped, not yet discussed/planned
 Plan: 4 of 4
 Status: Paused by user; 3/4 plans complete; 01-04 Task 2 awaits owner evidence
-Last activity: 2026-09-24 — Final builds and automated checks verified; Google Console/account checks pending.
+Last activity: 2026-12-16 - Completed quick task 261216-svz: Math on the first answer, safe answer keys, login-free browser check
 
 Phase 1 progress: 3/4 plans complete; final plan 1/2 tasks complete. Milestone phases complete: 0/6.
 
@@ -103,6 +103,25 @@ Recent decisions affecting current work:
 - Phase 4 (Aeries, deferred): no existing DevTools session or fixture yet; genuinely under-documented (no public API docs, multi-tenant district variation) — treat as a live reconnaissance task during planning, not a known quantity, when that wave resumes.
 - Phase 1.5 (coach server hardening): the daily-call-cap in-memory-vs-persisted decision is explicitly unresolved and must be made deliberately during planning, not defaulted by inertia.
 - Unconfirmed bug (needs live testing, not yet reproduced): the crayon toolbar may not auto-appear on the very first visit to a newly-permitted site opened by Smart Start — see PROJECT.md Context "Known issues," BUG-03 in REQUIREMENTS.md.
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261213-s45 | Coach chat sends a class's full assignment history (panel-only fix for the precalc review failure) | 2026-12-13 | eeec254 | [261213-s45-coach-chat-can-review-a-class-s-full-ass](./quick/261213-s45-coach-chat-can-review-a-class-s-full-ass/) |
+| 261213-tnt | Chat keeps the asked-about class across follow-ups; class nicknames match by prefix only | 2026-12-13 | 62070ee | [261213-tnt-chat-keeps-the-asked-about-class-across-](./quick/261213-tnt-chat-keeps-the-asked-about-class-across-/) |
+| 261213-uu1 | Cache identical pick and autopsy coach calls (cost control) | 2026-12-13 | 2513825 | [261213-uu1-stop-repeat-pick-and-autopsy-coach-calls](./quick/261213-uu1-stop-repeat-pick-and-autopsy-coach-calls/) |
+| 261213-uv5 | Record the 2026-12-13 OAuth redirect fix in the runbook and fix the stale redirect comment | 2026-12-13 | cb6a6cc | [261213-uv5-record-the-2026-12-13-oauth-redirect-fix](./quick/261213-uv5-record-the-2026-12-13-oauth-redirect-fix/) |
+| 261213-u6g | Coach chat reads a class's attached files (Google Docs, Drive PDFs, by-eye scans) and sends them to the coach | 2026-12-13 | 69ccbcc | [261213-u6g-coach-chat-reads-attached-coursework-fil](./quick/261213-u6g-coach-chat-reads-attached-coursework-fil/) |
+| 261214-c03 | Website slice 1 for 0.9.0: Home + Study guide (make/save/read) in Soft Glass look, opened from the sidebar settings | 2026-12-14 | d96d27b | [261214-c03-website-shell-with-home-study-guide-and-](./quick/261214-c03-website-shell-with-home-study-guide-and-/) |
+| 261214-c1o | typed practice test and quiz me requests open the real study tools, and both chips show on every assignment | 2026-12-14 | 62aa0d7 | [261214-c1o-typed-practice-test-and-quiz-me-requests](./quick/261214-c1o-typed-practice-test-and-quiz-me-requests/) |
+| 261214-ck8 | only call work missing, late or overdue when Blackbaud flags it | 2026-12-14 | 89602ef | [261214-ck8-only-call-work-missing-late-or-overdue-w](./quick/261214-ck8-only-call-work-missing-late-or-overdue-w/) |
+| 261214-ggg | Fix friends-build boot crash in the 0.9.0 side panel | 2026-12-14 | e76a89f | [261214-ggg-fix-friends-build-boot-crash-in-the-0-9-](./quick/261214-ggg-fix-friends-build-boot-crash-in-the-0-9-/) |
+| 261214-gp2 | Get UI smoke tests green and into the npm test gate (paper-mode clock fix) | 2026-12-14 | bf5c03e | [261214-gp2-get-ui-smoke-tests-green-and-into-the-np](./quick/261214-gp2-get-ui-smoke-tests-green-and-into-the-np/) |
+| 261214-h15 | Gate writing-voice upload and use to the current dev role | 2026-12-14 | ccda828 | [261214-h15-gate-writing-voice-upload-and-use-to-the](./quick/261214-h15-gate-writing-voice-upload-and-use-to-the/) |
+| 261214-uyp | Run autopsy only when Your patterns is open | 2026-12-14 | 42eb797 | [261214-uyp-run-autopsy-only-when-your-patterns-is-o](./quick/261214-uyp-run-autopsy-only-when-your-patterns-is-o/) |
+| 261214-v9z | Address Codex review: bind voice auth to request config, stale autopsy, voice copy, isolated test ZIP | 2026-12-14 | 553f12a | [261214-v9z-address-codex-review-bind-voice-auth-to-](./quick/261214-v9z-address-codex-review-bind-voice-auth-to-/) |
+| 261216-svz | Math on the first answer, safe answer keys, login-free browser check | 2026-12-16 | 92c21bb | [261216-svz-math-on-first-answer-safe-answer-keys-lo](./quick/261216-svz-math-on-first-answer-safe-answer-keys-lo/) |
 
 ## Deferred Items
 

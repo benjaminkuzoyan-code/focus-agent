@@ -1,0 +1,232 @@
+/* ============================================================
+   website/website.css - The Focus Agent website, in the sidebar's
+   "Soft Glass" look: frosted cards over a slow indigo to violet
+   aurora. Same :root tokens as sidepanel/panel.css (kept identical,
+   checked by scripts/test-website.js), with more room and a bit more
+   motion. prefers-reduced-motion turns all motion off.
+   ============================================================ */
+
+:root {
+  --ink: #eef0f8;
+  --muted: #9aa0b4;
+  --glass: rgba(255, 255, 255, 0.055);
+  --glass-strong: rgba(255, 255, 255, 0.09);
+  --edge: rgba(255, 255, 255, 0.09);
+  --accent: #818cf8;
+  --accent2: #c084fc;
+  --grad: linear-gradient(135deg, #818cf8, #c084fc);
+  --green: #6ee7a8;
+  --red: #fb7185;
+  --amber: #fcd34d;
+  --r-lg: 22px;
+  --r-md: 16px;
+  --r-sm: 12px;
+  --shadow: 0 10px 34px rgba(0, 0, 0, 0.35);
+  --page: 960px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: ui-rounded, -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "Segoe UI", sans-serif;
+  background: #0b0c14;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.55;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ---------- aurora backdrop (same as the sidebar) ---------- */
+.bg-aurora {
+  position: fixed; inset: -40%;
+  z-index: -1;
+  background:
+    radial-gradient(38% 32% at 25% 28%, rgba(99, 102, 241, 0.32), transparent 70%),
+    radial-gradient(34% 30% at 78% 18%, rgba(192, 132, 252, 0.22), transparent 70%),
+    radial-gradient(42% 38% at 65% 82%, rgba(79, 70, 229, 0.26), transparent 70%),
+    #0b0c14;
+  filter: blur(10px);
+}
+
+/* ---------- header + tabs ---------- */
+.site-header {
+  max-width: var(--page);
+  margin: 0 auto;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 24px 24px 8px;
+}
+.brand { display: flex; align-items: baseline; gap: 8px; }
+.logo { color: var(--accent); font-size: 24px; }
+.title { font-weight: 800; letter-spacing: 0.4px; font-size: 19px; }
+.tabs { display: flex; gap: 8px; }
+.tab {
+  font: inherit; font-size: 15px; font-weight: 600;
+  padding: 8px 18px; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--edge); color: var(--muted);
+  cursor: pointer;
+}
+.tab:hover { color: var(--ink); background: var(--glass-strong); }
+.tab.active { color: #fff; background: var(--grad); border-color: transparent; }
+.tab:focus-visible, .btn:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent2); outline-offset: 2px;
+}
+
+/* ---------- page + views ---------- */
+.page { max-width: var(--page); margin: 0 auto; padding: 16px 24px 64px; }
+.view { display: none; }
+.view.active { display: block; }
+
+h1 { font-size: 30px; font-weight: 800; margin-bottom: 10px; }
+h2 { font-size: 19px; font-weight: 700; margin-bottom: 12px; }
+h3 { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
+.muted { color: var(--muted); }
+.note { color: var(--muted); margin-bottom: 18px; }
+.section-label { color: var(--muted); font-size: 14px; text-transform: uppercase; letter-spacing: 0.8px; margin-top: 10px; }
+
+/* ---------- glass primitives ---------- */
+.card {
+  background: var(--glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  padding: 20px 22px;
+  margin-bottom: 16px;
+}
+
+.btn {
+  font: inherit; font-size: 15px; font-weight: 600;
+  padding: 10px 20px; border-radius: 999px;
+  border: 1px solid var(--edge); background: var(--glass-strong); color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap; /* labels stay on one line; the text beside them wraps instead */
+}
+.btn.primary { background: var(--grad); color: #fff; border-color: transparent; }
+.btn.ghost { background: transparent; }
+.btn.chip-btn { font-size: 14px; padding: 6px 14px; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* ---------- Home ---------- */
+.greeting { font-size: 36px; }
+.due-list { list-style: none; }
+.due-item { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.due-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.due-item .study-this { flex: none; }
+.due-title { font-size: 18px; font-weight: 700; }
+.due-meta { font-size: 14px; }
+
+/* ---------- Study ---------- */
+.status { margin-bottom: 16px; }
+.status p { margin-bottom: 6px; }
+.status .making { font-weight: 700; color: var(--ink); }
+.gate { color: var(--amber); }
+.notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.notice.error, .notice.error p { color: var(--red); }
+.saved-list, .source-list { list-style: none; margin-bottom: 12px; }
+.saved-guide {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 12px 16px; margin-bottom: 8px;
+  background: var(--glass); border: 1px solid var(--edge); border-radius: var(--r-md);
+}
+.saved-title { font-weight: 700; }
+.make select {
+  width: 100%; font: inherit; font-size: 15px;
+  padding: 10px 14px; margin-bottom: 14px;
+  background: var(--glass-strong); color: var(--ink);
+  border: 1px solid var(--edge); border-radius: var(--r-sm);
+}
+.make option { background: #14152a; color: var(--ink); }
+.source-row label {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 4px; border-bottom: 1px solid var(--edge); cursor: pointer;
+}
+.source-row input { width: 18px; height: 18px; accent-color: var(--accent); }
+.source-name { flex: 1; font-weight: 600; }
+#preview-total { font-weight: 700; margin-bottom: 14px; }
+
+/* ---------- Guide reader ---------- */
+[hidden] { display: none !important; }
+.guide-title { font-size: 32px; }
+.guide-meta { margin-bottom: 16px; }
+.objectives { padding-left: 22px; }
+.objectives li { margin-bottom: 4px; }
+.chip {
+  font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--edge); color: var(--ink);
+  cursor: pointer;
+}
+.chip:hover { background: var(--glass-strong); }
+.concept-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.concept { scroll-margin-top: 16px; }
+.concept h4 { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; margin: 14px 0 8px; }
+.try-first {
+  background: rgba(129, 140, 248, 0.1);
+  border: 1px solid rgba(129, 140, 248, 0.3);
+  border-radius: var(--r-md);
+  padding: 4px 16px 12px;
+  margin-bottom: 12px;
+}
+.try-first h4 { color: var(--accent); }
+.recall { margin-bottom: 10px; }
+.recall-q { font-weight: 600; margin-bottom: 6px; }
+.answer { margin-top: 8px; color: var(--green); }
+.explain { margin-bottom: 10px; }
+.explain p { margin-bottom: 8px; }
+.example {
+  margin: 10px 0;
+  padding: 12px 16px;
+  border-left: 3px solid var(--accent2);
+  background: var(--glass);
+  border-radius: var(--r-sm);
+}
+.sources { list-style: none; }
+.sources li { margin-bottom: 8px; font-size: 14px; }
+.source-file { display: block; font-weight: 700; color: var(--muted); }
+.quote { font-style: italic; }
+.gaps { color: var(--amber); }
+.guide-actions { margin-top: 18px; }
+
+/* ---------- motion (only when the student hasn't asked for less) ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .bg-aurora { animation: aurora 42s ease-in-out infinite alternate; }
+  @keyframes aurora {
+    0%   { transform: translate(0, 0) scale(1); }
+    50%  { transform: translate(3%, -2%) scale(1.06); }
+    100% { transform: translate(-3%, 2%) scale(1.02); }
+  }
+  .view.active .card { animation: rise 0.35s ease-out both; }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+  }
+  .tab, .btn { transition: background 0.25s, color 0.25s, transform 0.15s; }
+  .btn:hover:not(:disabled) { transform: translateY(-1px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- print / Save as PDF: just the guide, dark ink on white ---------- */
+@media print {
+  body { background: #fff; color: #111; font-size: 12pt; }
+  .bg-aurora, .site-header, nav, #study-status, #saved-guides, .make, #save-warning, button { display: none !important; }
+  .page { max-width: none; padding: 0; }
+  .card {
+    background: #fff; color: #111; box-shadow: none;
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    border: 1px solid #ccc;
+  }
+  .muted, .source-file, .concept h4, .try-first h4, .gaps, .answer { color: #333; }
+  .try-first, .example { background: #fff; }
+  /* Print the whole explanation and the example; answers stay hidden unless the student opened them. */
+  .has-more .short { display: none !important; }
+  .full[hidden], .example[hidden] { display: block !important; }
+  .concept { break-inside: avoid; page-break-inside: avoid; }
+}

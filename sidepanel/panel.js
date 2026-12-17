@@ -25,6 +25,7 @@ let settings = {};      // cached FA.store.getSettings()
 let timerInterval = null;
 let timeBudget = 0;     // minutes chosen on the "tonight I have" row (0 = all)
 let view = "list";
+let statsInput = null; // last sessions/commitments renderStats saw, so the patterns fold can ask the coach later
 
 /** The assignment being worked in State B. */
 let current = null;     // { assignment, steps: [], thread: [], awaitingDraft: false }
@@ -59,6 +60,7 @@ function showView(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   document.querySelectorAll(".dock .tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name || (name === "work" && b.dataset.view === "list") || (name === "done" && b.dataset.view === "list")));
   if (name === "chat") setTimeout(() => $("chat-input")?.focus(), 50);
+  if (name === "you") loadCoachPatterns();
   $("more-btn").textContent = name === "more" ? "◂" : "⚙";
   $("more-btn").title = name === "more" ? "Back" : "Settings";
   window.scrollTo({ top: 0 });
@@ -73,6 +75,11 @@ document.querySelectorAll(".dock .tab").forEach((b) =>
     } else showView(b.dataset.view);
   })
 );
+
+// Expanding "Your patterns" is the moment the student asks to see the coach's insights.
+$("patterns-fold")?.addEventListener("toggle", () => {
+  if ($("patterns-fold").open) loadCoachPatterns();
+});
 
 /**
  * 🖍 in the header: make the page you're on highlightable right now.
@@ -138,20 +145,36 @@ $("snap-btn").addEventListener("click", () => snapScreen());
  * calls dev; for a student the server forces tutor mode and refuses the
  * writing methods whatever the client sends, so this is belt-and-braces.
  */
-function devAllowed() {
+function devRoleCurrent() {
   // Positive, current authorization only: the server said "dev" for the
   // exact server + code in settings right now. Missing, "none", "student",
   // an old server that never says, or a health answer from a previous
-  // server/code all mean NO. The switch alone never grants anything.
+  // server/code all mean NO.
   const h = FA.bridgeHealth;
-  return Boolean(settings?.devMode) && Boolean(h) && h.role === "dev" && h.sig === FA.bridgeSig(settings?.bridgeUrl, settings?.bridgeToken);
+  return Boolean(h) && h.role === "dev" && h.sig === FA.bridgeSig(settings?.bridgeUrl, settings?.bridgeToken);
 }
+
+function devAllowed() {
+  // The switch alone never grants anything: it also needs the current role.
+  return Boolean(settings?.devMode) && devRoleCurrent();
+}
+
+/**
+ * Writing voice leaves the device (voiceProfile, writing prompts), so it is
+ * developer-only. This checks the server-granted ROLE, not the devMode switch,
+ * so Ben's answer mode keeps voice with the switch off. Friends build, unknown
+ * role, student, offline or a stale health answer all mean no.
+ */
+function voiceAllowed() {
+  return !document.body.classList.contains("friends-build") && devRoleCurrent();
+}
+FA.voice.setGate(voiceAllowed);
 
 /** Show/hide the developer controls to match the server's answer. */
 function applyRoleUI() {
   const h = FA.bridgeHealth;
   const current = Boolean(h) && h.sig === FA.bridgeSig(settings?.bridgeUrl, settings?.bridgeToken);
-  const dev = current && h.role === "dev";
+  const dev = devRoleCurrent();
   const toggle = $("dev-toggle");
   if (!toggle) return document.body.classList.toggle("dev", false); // friends build: controls removed
   toggle.disabled = !dev;
@@ -165,20 +188,29 @@ function applyRoleUI() {
   if (devRow) devRow.hidden = !dev;   // students never see a "developer mode" row at all
   const devFold = $("dev-fold");
   if (devFold) devFold.hidden = !dev; // …nor an empty "Developer" group
+  const voiceFold = $("voice-fold");
+  if (voiceFold) voiceFold.hidden = !dev; // writing voice leaves the device: developer-only, same role check as the voice gate
   document.body.classList.toggle("dev", devAllowed());
 }
 
 /** Load assignments: a live portal tab first, else the last cached fetch. */
 async function loadAssignments(retried = false) {
   settings = await FA.store.getSettings();
-  $("mode-select").value = settings.mode || "tutor";
+  // On the friends build applyBuildFlag() removes the developer controls before
+  // this runs, so those four writes skip when the element is gone. The student
+  // controls below exist in both builds and stay strict so a missing one fails loudly.
+  const modeSelect = $("mode-select");
+  if (modeSelect) modeSelect.value = settings.mode || "tutor";
   $("bridge-url").value = settings.bridgeUrl || "";
   $("bridge-token").value = settings.bridgeToken || "";
-  $("nightly-toggle").checked = Boolean(settings.nightlyPlan);
-  $("autopilot-toggle").checked = Boolean(settings.autopilot);
+  const nightlyToggle = $("nightly-toggle");
+  if (nightlyToggle) nightlyToggle.checked = Boolean(settings.nightlyPlan);
+  const autopilotToggle = $("autopilot-toggle");
+  if (autopilotToggle) autopilotToggle.checked = Boolean(settings.autopilot);
   $("video-frames-toggle").checked = Boolean(settings.videoFrames);
   $("coach-speaks-toggle").checked = Boolean(settings.coachSpeaksUp);
-  $("auto-done-toggle").checked = Boolean(settings.autoDone);
+  const autoDoneToggle = $("auto-done-toggle");
+  if (autoDoneToggle) autoDoneToggle.checked = Boolean(settings.autoDone);
   applyRoleUI();
 
   sourceNotice = "";
@@ -1821,6 +1853,151 @@ async function readOpenDoc(assignment = null) {
   return { doc: null, note: "" };
 }
 
+// One finished assignment's attached files. The portal tab fetches them itself
+// (content.js), so the student's portal cookies never leave the browser.
+async function portalAttachedLinks(assignmentId) {
+  const tabs = await chrome.tabs.query({ url: PORTAL_URL_PATTERNS });
+  for (const tab of tabs) {
+    try {
+      const res = await chrome.tabs.sendMessage(tab.id, { type: "GET_ATTACHED_LINKS", assignmentId });
+      if (Array.isArray(res?.links)) return res.links;
+    } catch {
+      /* this tab has no content script: try the next one */
+    }
+  }
+  throw new Error("no school portal tab answered");
+}
+
+// One reader for the whole panel session, so its file cache and scan queue persist.
+let courseworkReader = null;
+// True when the last question had a file that needs the "Allow reading Google files" click.
+let googleFilesNeeded = false;
+function courseworkReaderFor() {
+  if (!courseworkReader) {
+    courseworkReader = FA.coursework.create({
+      fetchAttachedLinks: portalAttachedLinks,
+      readDoc: (url) => FA.google.readDoc(url),
+      pdfText: (url) => FA.pdfText.fromUrl(url),
+      renderPages: (bytes, pages) => FA.pdfPages.render(bytes, pages),
+      // Looked up at call time: initCoach swaps FA.coach when the coach changes.
+      readPage: (...args) => FA.coach.readPage(...args),
+      storage: chrome.storage.local,
+      hasPermission: () => chrome.permissions.contains({ origins: [...FA.coursework.GOOGLE_FILE_ORIGINS] }),
+      now: () => Date.now(),
+    });
+  }
+  return courseworkReader;
+}
+
+// Both chats build coach context the same way: the class(es) the question is
+// about, finished work included, so "pull up my precalc assignments" works.
+// When the question matches a class (or an assignment is open), that class's
+// attached files are read too and sent as courseworkFiles / courseworkRead.
+async function chatBrain(messages, focus = null, typingEl = null) {
+  // meta only decides the "done here" status, so a storage error must not break chat.
+  const meta = await FA.store.getMeta().catch(() => ({}));
+  const brain = FA.chatContextForBrain(snapshot, { assignments, ranked, messages, focus, meta });
+  // Nothing is sent without a coach code, so don't read files for nobody.
+  if (FA.coachBrain !== "claude") return brain;
+
+  // Chat must never break because a file wouldn't read, so every failure ends in a plain note.
+  const dots = typingEl ? typingEl.innerHTML : "";
+  try {
+    const source = assignments.length ? assignments : [...(snapshot?.assignments || []), ...(snapshot?.finished || [])];
+    const courseNames = [...new Set(source.map((a) => a.course).filter(Boolean))];
+    lastFileQuestion = { assignments: source, matchedCourses: FA.chatMatchedCourses(courseNames, messages), focus, messages };
+    const result = await courseworkReaderFor().forQuestion({
+      ...lastFileQuestion,
+      onReading: (line) => {
+        if (typingEl) typingEl.textContent = line;
+      },
+    });
+    googleFilesNeeded = Boolean(result.needsPermission);
+    if (!result.report) return brain; // nothing matched: no files, no keys
+    return { ...brain, courseworkFiles: result.files, courseworkRead: result.report };
+  } catch (e) {
+    console.warn("[Focus Agent] couldn't read class files:", e.message);
+    googleFilesNeeded = false;
+    return { ...brain, courseworkRead: { error: "couldn't read class files this time" } };
+  } finally {
+    if (typingEl) typingEl.innerHTML = dots; // back to the typing dots
+  }
+}
+
+// Drive PDFs and by-eye scans need Google's file hosts, so the coach offers ONE
+// button the first time a file needs them (once per panel session). Chrome only
+// grants a permission request that starts inside the click itself, so the request
+// is the first statement of the click handler, before anything is waited on.
+let googleFilesOffered = false;
+
+// What the last question asked the reader for, so "Allow" can start on it right away.
+let lastFileQuestion = null;
+function readLastQuestionFiles() {
+  if (!lastFileQuestion) return;
+  courseworkReaderFor()
+    .forQuestion(lastFileQuestion)
+    .catch((e) => console.warn("[Focus Agent] couldn't read class files:", e.message)); // the next message tries again
+}
+
+function offerGoogleFiles(wrap) {
+  if (!googleFilesNeeded || googleFilesOffered || !wrap) return;
+  googleFilesOffered = true;
+  const el = document.createElement("div");
+  el.className = "msg coach";
+  const btn = document.createElement("button");
+  btn.className = "mini-btn";
+  btn.textContent = "Allow reading Google files";
+  btn.addEventListener("click", async () => {
+    const asking = chrome.permissions.request({ origins: [...FA.coursework.GOOGLE_FILE_ORIGINS] });
+    btn.disabled = true;
+    const granted = await asking.catch(() => false);
+    el.textContent = granted ? "Thanks. I'm reading those files now, so ask me again." : "Okay. I'll keep reading your Google Docs only.";
+    if (granted) readLastQuestionFiles();
+  });
+  el.appendChild(btn);
+  wrap.appendChild(el);
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+/**
+ * A typed "make me a practice test" should open the real graded practice test, not
+ * plain chat (2026-12-13 trace: chat stalled while the tool sat behind a chip). Returns
+ * true only when it handled the message; any doubt returns false so sendWork falls back
+ * to plain chat.
+ */
+async function routeTypedStudyRequest(msg) {
+  const intent = FA.studyIntent?.detect(msg);
+  if (!intent) return false;
+  if (intent.kind === "quiz") {
+    // Same as the quiz chip turning quiz mode on; sendWork then sends the student's own words.
+    // Never turns it off here: ending a quiz stays the chip's job.
+    current.quiz = true;
+    return false;
+  }
+  if (intent.kind !== "test") return false;
+  // The server's practice test refuses to build without file text, so never route there without it.
+  let files;
+  try {
+    files = await filesForBrain();
+  } catch {
+    return false;
+  }
+  if (!FA.studyIntent.hasFileText(files)) return false;
+
+  current.thread.push({ role: "user", text: msg, at: Date.now() });
+  renderThread();
+  await saveThread();
+  try {
+    if (current.tests.length) await showPracticeTest();
+    else await buildPracticeTest({ topic: intent.topic });
+  } catch (e) {
+    console.warn("[Focus Agent] practice test failed:", e.message);
+    $("work-typing")?.remove();
+    await pushCoach("The coach didn't answer that one — try again in a sec.", { kind: "nudge" });
+  }
+  return true;
+}
+
 async function sendWork(text) {
   if (!current) return;
   const msg = (text ?? $("work-input").value).trim();
@@ -1835,6 +2012,9 @@ async function sendWork(text) {
     await saveThread();
     return runPrecheck(msg);
   }
+
+  // Chips call sendWork with their own text and are never rerouted; only typed input is.
+  if (!text && (await routeTypedStudyRequest(msg))) return;
 
   current.thread.push({ role: "user", text: msg, at: Date.now() });
   renderThread();
@@ -1852,7 +2032,7 @@ async function sendWork(text) {
 
   const context = {
     ranked,
-    brain: snapshot ? FA.snapshotForBrain(snapshot, { maxAssignments: 0 }) : null,
+    brain: await chatBrain(current.thread, current.assignment, $("work-typing")),
     mode: settings.mode || "tutor",
     doc,
     docNote: note,
@@ -1876,6 +2056,7 @@ async function sendWork(text) {
   const { reply } = await Promise.resolve(FA.coach.chat(current.thread, context));
   $("work-typing")?.remove();
   await pushCoach(await applyDocOpsFromReply(reply, target, googleConnected));
+  offerGoogleFiles($("work-messages")); // after the render, which clears the message list
   } catch (e) {
     console.warn("[Focus Agent] chat failed:", e.message);
     await pushCoach("The coach didn't answer that one — try again in a sec.", { kind: "nudge" });
@@ -3085,8 +3266,22 @@ $("debug-btn").addEventListener("click", copyDebugInfo);
 /* ------------------------------------------------------------------ *
  * Your writing voice — samples in, profile out, every writing prompt uses it
  * ------------------------------------------------------------------ */
+/**
+ * Stored excerpts must not sit in the DOM, even hidden, unless voice is
+ * allowed: a gated panel (student, no role, offline, a just-switched server)
+ * has no business holding the student's writing in its page.
+ */
+function clearVoiceFold() {
+  $("voice-list")?.replaceChildren();
+  if ($("voice-profile")) $("voice-profile").textContent = "";
+  if ($("voice-guide-note")) $("voice-guide-note").textContent = "";
+}
+
 async function renderVoice() {
+  if (!$("voice-fold")) return; // friends build: the fold is removed at boot
+  if (!FA.voice.allowed()) return clearVoiceFold();
   const [samples, guide, profile] = await Promise.all([FA.voice.samples(), FA.voice.guide(), FA.voice.profile()]);
+  if (!FA.voice.allowed()) return clearVoiceFold(); // the gate closed while storage was read
   const list = $("voice-list");
   list.innerHTML = "";
   for (const s of samples) {
@@ -3116,9 +3311,10 @@ let voiceRebuildTimer = null;
 function scheduleVoiceRebuild() {
   clearTimeout(voiceRebuildTimer);
   voiceRebuildTimer = setTimeout(async () => {
-    $("voice-rebuild").textContent = "building…";
+    const btn = $("voice-rebuild");
+    if (btn) btn.textContent = "building…";
     await FA.voice.rebuild();
-    $("voice-rebuild").textContent = "rebuild";
+    if (btn) btn.textContent = "rebuild";
     renderVoice();
   }, 800);
 }
@@ -3132,6 +3328,7 @@ async function addVoiceSample(title, text, source) {
 }
 
 $("voice-paste").addEventListener("click", async () => {
+  if (!voiceAllowed()) return;
   const ta = $("voice-textarea");
   if (ta.classList.contains("hidden")) {
     ta.classList.remove("hidden");
@@ -3149,6 +3346,7 @@ $("voice-paste").addEventListener("click", async () => {
 });
 $("voice-file").addEventListener("click", () => $("voice-input").click());
 $("voice-input").addEventListener("change", async (e) => {
+  if (!voiceAllowed()) return;
   const files = [...(e.target.files || [])];
   e.target.value = "";
   for (const file of files) {
@@ -3163,6 +3361,7 @@ $("voice-input").addEventListener("change", async (e) => {
   }
 });
 $("voice-doc").addEventListener("click", async () => {
+  if (!voiceAllowed()) return;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url || !/docs\.google\.com\/document\/d\//.test(tab.url)) {
     $("voice-guide-note").textContent = "open one of your Google Docs in the active tab first";
@@ -3176,7 +3375,8 @@ $("voice-doc").addEventListener("click", async () => {
     $("voice-guide-note").textContent = `couldn't read the doc: ${e.message}`;
   }
 });
-$("voice-drive").addEventListener("click", async () => {
+$("voice-drive")?.addEventListener("click", async () => {
+  if (!voiceAllowed()) return;
   const box = $("voice-drive-list");
   if (!box.classList.contains("hidden")) {
     box.classList.add("hidden");
@@ -3207,6 +3407,7 @@ $("voice-drive").addEventListener("click", async () => {
   }
 });
 $("voice-import-guide").addEventListener("click", async () => {
+  if (!voiceAllowed()) return;
   const note = $("voice-guide-note");
   note.textContent = "importing…";
   try {
@@ -3229,13 +3430,17 @@ $("voice-auto-toggle").addEventListener("change", async (e) => {
   await FA.store.setSettings({ voiceAuto: e.target.checked });
   settings.voiceAuto = e.target.checked;
 });
-$("voice-rebuild").addEventListener("click", scheduleVoiceRebuild);
+$("voice-rebuild").addEventListener("click", () => {
+  if (!voiceAllowed()) return;
+  scheduleVoiceRebuild();
+});
 
 /**
  * Auto-learn: when an essay/project is finished and it has a doc the student
  * wrote themselves (no coach writing on record), it becomes a sample.
  */
 async function autoLearnVoice(a) {
+  if (!voiceAllowed()) return;
   if (!a || settings.voiceAuto === false) return;
   if (!["essay", "project", "other", "homework"].includes(a.type)) return;
   const meta = await FA.store.getMeta();
@@ -3715,6 +3920,34 @@ function renderClasses() {
   }
 }
 
+function renderPatternInsights(lines, fromClaude) {
+  const autopsy = $("autopsy");
+  autopsy.innerHTML = "";
+  for (const line of lines) {
+    const el = document.createElement("div");
+    el.className = "insight";
+    el.textContent = (fromClaude ? "🧠 " : "") + line;
+    autopsy.appendChild(el);
+  }
+}
+
+// The coach autopsy is a paid call whose only output is the "Your patterns" fold,
+// so it runs only while the student can see that fold. lib/ai.js still dedupes
+// identical payloads for an hour.
+function loadCoachPatterns() {
+  if (FA.coachBrain !== "claude" || !statsInput || statsInput.sessions.length < 3) return;
+  if (view !== "you" || $("patterns-fold")?.open !== true) return;
+  // renderStats replaces statsInput on every refresh, so an answer for older
+  // data must not overwrite newer insights. Identical data still shares the
+  // lib/ai.js cached promise, so nothing extra is billed.
+  const input = statsInput;
+  const { sessions, commitments } = input;
+  Promise.resolve(FA.coach.autopsy(sessions, commitments)).then((lines) => {
+    if (input !== statsInput) return;
+    renderPatternInsights(lines, true);
+  }).catch(() => {});
+}
+
 function renderStats(sessions, commitments) {
   const weekAgo = Date.now() - 7 * 86400000;
   const thisWeek = sessions.filter((s) => s.endedAt > weekAgo);
@@ -3733,20 +3966,9 @@ function renderStats(sessions, commitments) {
     $("stat-cards").appendChild(el);
   }
 
-  const autopsy = $("autopsy");
-  const renderInsights = (lines, fromClaude) => {
-    autopsy.innerHTML = "";
-    for (const line of lines) {
-      const el = document.createElement("div");
-      el.className = "insight";
-      el.textContent = (fromClaude ? "🧠 " : "") + line;
-      autopsy.appendChild(el);
-    }
-  };
-  renderInsights(new FA.MockCoach().autopsy(sessions, commitments), false);
-  if (FA.coachBrain === "claude" && sessions.length >= 3) {
-    Promise.resolve(FA.coach.autopsy(sessions, commitments)).then((lines) => renderInsights(lines, true)).catch(() => {});
-  }
+  renderPatternInsights(new FA.MockCoach().autopsy(sessions, commitments), false);
+  statsInput = { sessions, commitments };
+  loadCoachPatterns();
 
   $("chart-daily").innerHTML = FA.barChart(FA.minutesPerDay(sessions, 14), { unit: " min" });
   $("chart-hours").innerHTML = FA.barChart(FA.sessionsByHour(sessions), { unit: " min", color: "#6ee7a8" });
@@ -3863,7 +4085,7 @@ async function sendChat(text) {
   const googleConnected = await FA.google.isConnected().catch(() => false);
   const context = {
     ranked,
-    brain: snapshot ? FA.snapshotForBrain(snapshot, { maxAssignments: 0 }) : null,
+    brain: await chatBrain(chatHistory, null, typing),
     mode: settings.mode || "tutor",
     devMode: Boolean(settings.devMode),
     googleConnected,
@@ -3883,6 +4105,34 @@ async function sendChat(text) {
   chatHistory = chatHistory.slice(-40);
   await chrome.storage.local.set({ chatHistory });
   renderChatMessages({ scrollTo: "lastTop" });
+  offerGoogleFiles($("chat-messages")); // after the render, which clears the message list
+}
+
+/**
+ * The website is a full page, so students get more room to study than the
+ * sidebar has. Reuse a website tab that's already open (any #tab) instead
+ * of stacking duplicates. Repeat clicks while one open is still running
+ * are ignored, so a fast double click can't make two tabs.
+ */
+let websiteOpening = false;
+async function openWebsite() {
+  if (websiteOpening) return;
+  websiteOpening = true;
+  try {
+    const url = chrome.runtime.getURL("website/index.html");
+    const tabs = await chrome.tabs.query({});
+    // Exactly the website: the page itself or the page plus a #tab, not a look-alike.
+    const isWebsite = (u) => typeof u === "string" && (u === url || u.startsWith(url + "#"));
+    const open = tabs.find((t) => isWebsite(t.url));
+    if (open) {
+      await chrome.tabs.update(open.id, { active: true });
+      await chrome.windows.update(open.windowId, { focused: true });
+    } else {
+      await chrome.tabs.create({ url });
+    }
+  } finally {
+    websiteOpening = false;
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -3895,6 +4145,7 @@ $("more-btn").addEventListener("click", async () => {
   } else showView("more");
 });
 $("refresh-btn").addEventListener("click", reloadFromPortal);
+$("website-btn").addEventListener("click", openWebsite);
 
 /* The line under the clock opens the sitting-length chips (5 · 10 · … 25). */
 $("work-chunk").addEventListener("click", () => {
@@ -3939,11 +4190,11 @@ document.querySelectorAll(".mood").forEach((btn) =>
 );
 
 // ▸more wiring
-$("mode-select").addEventListener("change", async (e) => {
+$("mode-select")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ mode: e.target.value });
   settings.mode = e.target.value;
 });
-$("dev-toggle").addEventListener("change", async (e) => {
+$("dev-toggle")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ devMode: e.target.checked });
   settings.devMode = e.target.checked;
   applyRoleUI();
@@ -3956,16 +4207,16 @@ $("video-frames-toggle").addEventListener("change", async (e) => {
   settings.videoFrames = e.target.checked;
   await FA.store.setSettings({ videoFrames: e.target.checked });
 });
-$("autopilot-toggle").addEventListener("change", async (e) => {
+$("autopilot-toggle")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ autopilot: e.target.checked });
   settings.autopilot = e.target.checked;
 });
-$("nightly-toggle").addEventListener("change", async (e) => {
+$("nightly-toggle")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ nightlyPlan: e.target.checked });
   settings.nightlyPlan = e.target.checked;
   chrome.runtime.sendMessage({ type: "NIGHTLY_SYNC" }).catch(() => {});
 });
-$("auto-done-toggle").addEventListener("change", async (e) => {
+$("auto-done-toggle")?.addEventListener("change", async (e) => {
   await FA.store.setSettings({ autoDone: e.target.checked });
   settings.autoDone = e.target.checked;
 });
@@ -3973,12 +4224,19 @@ $("auto-done-toggle").addEventListener("change", async (e) => {
 for (const [id, key] of [["bridge-url", "bridgeUrl"], ["bridge-token", "bridgeToken"]]) {
   $(id).addEventListener("change", async (e) => {
     const value = e.target.value.trim();
-    await FA.store.setSettings({ [key]: value });
+    // The cache moves first, synchronously: bridgeCall reads the new value from
+    // storage as soon as the write lands, so the old authorization has to die
+    // before that. If the write fails the cache is ahead of storage, which only
+    // keeps the gate closed (fail closed).
     settings[key] = value;
+    FA.resetBridgeAuth();
     $("brain-badge").textContent = "🧠 checking…";
     applyRoleUI();          // the old authorization is void the moment the server or code changes
+    renderVoice();          // a lost role wipes the voice fold at once
+    await FA.store.setSettings({ [key]: value });
     await FA.initCoach();
     applyRoleUI();          // and only the fresh answer can restore it
+    renderVoice();          // a regained dev role fills it again
     renderBrainBadge();
   });
 }
@@ -4050,10 +4308,39 @@ $("google-btn").addEventListener("click", async () => {
   }
 });
 
+/**
+ * Another panel or window changed the coach server or access code. Whatever
+ * this panel was granted (dev role, voice) was granted for the OLD pair, and
+ * bridgeCall now reads the new pair from storage, so the gate must close
+ * before this panel's next request, not after the next health probe.
+ */
+function onBridgeSettingsChanged(change) {
+  const old = change.oldValue || {};
+  const next = change.newValue || {};
+  if (FA.bridgeSig(old.bridgeUrl, old.bridgeToken) === FA.bridgeSig(next.bridgeUrl, next.bridgeToken)) return; // unrelated settings write
+  const nextSig = FA.bridgeSig(next.bridgeUrl, next.bridgeToken);
+  const own = nextSig === FA.bridgeSig(settings?.bridgeUrl, settings?.bridgeToken);
+  if (own && (!FA.bridgeHealth || FA.bridgeHealth.sig === nextSig)) return; // this panel's own save: it already reset auth and probes itself
+  settings.bridgeUrl = next.bridgeUrl || "";
+  settings.bridgeToken = next.bridgeToken || "";
+  FA.resetBridgeAuth();
+  if ($("bridge-url")) $("bridge-url").value = settings.bridgeUrl;
+  if ($("bridge-token")) $("bridge-token").value = settings.bridgeToken;
+  $("brain-badge").textContent = "🧠 checking…";
+  applyRoleUI();
+  renderVoice();
+  FA.initCoach().then(() => {
+    applyRoleUI();
+    renderVoice();
+    renderBrainBadge();
+  });
+}
+
 // The selection toolbar (on pages) and the worker's detectors append to the
 // assignment's thread; pick that up live instead of waiting for a re-open.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
+  if (changes.settings) onBridgeSettingsChanged(changes.settings);
   if (changes.googleAuthState) renderGoogleChip();
   if (changes.assignmentMeta && current) {
     const m = changes.assignmentMeta.newValue?.[current.assignment.id];
@@ -4064,11 +4351,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
   }
   if (changes.pendingDone?.newValue) showPendingDone(changes.pendingDone.newValue);
-  // The worker flips idleAskAt / lastActiveAt; the ring should show it now.
+  // The worker flips idleAskAt / lastActiveAt; the ring should show it now. The paper-mode
+  // decision is a mode-only write, and the clock line has to show it too.
   if (changes.activeSession && current && $("view-work").classList.contains("active")) {
     const was = changes.activeSession.oldValue;
     const now = changes.activeSession.newValue;
-    if (Boolean(was?.idleAskAt) !== Boolean(now?.idleAskAt) || Boolean(was?.timeUpAt) !== Boolean(now?.timeUpAt) || Boolean(was) !== Boolean(now) || was?.plannedMin !== now?.plannedMin) restoreClock();
+    if (Boolean(was?.idleAskAt) !== Boolean(now?.idleAskAt) || Boolean(was?.timeUpAt) !== Boolean(now?.timeUpAt) || Boolean(was) !== Boolean(now) || was?.plannedMin !== now?.plannedMin || was?.mode !== now?.mode) restoreClock();
   }
 });
 
@@ -4113,7 +4401,9 @@ async function showPendingDone(pd) {
  * The friends/pilot build ships a build.json ({"build":"friends"}); on that
  * build every developer control is removed from the page at boot and the
  * saved developer flag is cleared. The server refuses developer methods for
- * student codes regardless -- this just keeps the UI honest.
+ * student codes regardless -- this just keeps the UI honest. A stale stored
+ * "answer" mode is saved back as "tutor" too, since answer mode attaches
+ * the writing voice to every chat.
  */
 async function applyBuildFlag() {
   try {
@@ -4122,10 +4412,12 @@ async function applyBuildFlag() {
     const { build } = await res.json();
     if (build !== "friends") return;
     document.body.classList.add("friends-build");
-    document.querySelectorAll(".dev, #dev-mode-row, #dev-badge, #dev-fold").forEach((el) => el.remove());
+    document.querySelectorAll(".dev, #dev-mode-row, #dev-badge, #dev-fold, #voice-fold").forEach((el) => el.remove());
     $("mode-select")?.closest(".settings-row")?.remove();
     const s = await FA.store.getSettings();
-    if (s.devMode || s.autopilot || s.autoDone || s.nightlyPlan) await FA.store.setSettings({ devMode: false, autopilot: false, autoDone: false, nightlyPlan: false });
+    if (s.devMode || s.autopilot || s.autoDone || s.nightlyPlan || (s.mode && s.mode !== "tutor")) {
+      await FA.store.setSettings({ mode: "tutor", devMode: false, autopilot: false, autoDone: false, nightlyPlan: false });
+    }
   } catch {
     /* no build.json = developer checkout */
   }

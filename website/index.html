@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!--
+  website/index.html - The Focus Agent website: a full-page extension page
+  with more room than the sidebar. Tabs: Home (what's due), Study (make and
+  read study guides from your own files) and Coach (slice 2).
+  No inline script or on* attributes: MV3's default CSP blocks them.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Focus Agent</title>
+  <link rel="stylesheet" href="website.css" />
+</head>
+<body>
+  <!-- Slow-drifting gradient backdrop, same as the sidebar -->
+  <div class="bg-aurora" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◎</span>
+      <span class="title">focus</span>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" id="tab-home" class="tab" data-tab="home">Home</button>
+      <button type="button" id="tab-study" class="tab" data-tab="study">Study</button>
+      <button type="button" id="tab-coach" class="tab" data-tab="coach">Coach</button>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section id="view-home" class="view" aria-labelledby="tab-home"></section>
+    <section id="view-study" class="view" aria-labelledby="tab-study"></section>
+    <section id="view-coach" class="view" aria-labelledby="tab-coach">
+      <div class="card coach-soon">
+        <h1>Coach</h1>
+        <p>Coach chat is coming here soon. For now, use the chat in the sidebar.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Load order matters: shared libs (same order as the sidebar), then the tabs, then the router -->
+  <script src="../adapters/schema.js"></script>
+  <script src="../lib/storage.js"></script>
+  <script src="../lib/priority.js"></script>
+  <script src="../lib/snapshot.js"></script>
+  <script src="../lib/ai.js"></script>
+  <script src="../lib/study-guide.js"></script>
+  <script src="guide-view.js"></script>
+  <script src="home.js"></script>
+  <script src="study.js"></script>
+  <script src="website.js"></script>
+</body>
+</html>

@@ -139,16 +139,16 @@
 
       <!-- The coach, scoped to THIS assignment -->
       <div id="work-messages" class="chat-messages work-messages"></div>
-      <!-- Three chips you actually reach for (four on a test), everything else behind ⋯ -->
+      <!-- Five chips you reach for on every assignment, everything else behind ⋯ -->
       <div id="work-chips" class="chat-chips">
         <button class="chat-chip" data-cmd="stuck" title="Smallest next thing you can do on the current step">I'm stuck</button>
         <button class="chat-chip" data-cmd="explain" title="What is the teacher actually asking for?">explain</button>
         <button class="chat-chip" data-cmd="precheck" title="Tutor feedback on your draft — pointers, never rewrites">check my draft</button>
-        <!-- practice test: primary on tests/quizzes (body.studying), behind ⋯ for everything else -->
+        <!-- practice test and quiz me show on every assignment; they get the purple accent on tests and quizzes (body.studying) -->
         <button class="chat-chip test-chip" data-cmd="test" title="A graded practice test from your files: multiple choice, true/false, short answer. Retake the misses, add your own questions, copy it into Quizlet">practice test</button>
+        <button class="chat-chip quiz-chip" data-cmd="quiz" title="The coach asks one question at a time in the chat and grades your answers">quiz me</button>
         <button class="chat-chip more" data-cmd="more" title="More">⋯</button>
         <!-- behind ⋯ -->
-        <button class="chat-chip secondary study" data-cmd="quiz" title="The coach asks one question at a time in the chat and grades your answers">quiz me</button>
         <button class="chat-chip secondary" data-cmd="breakdown" title="Redo the checklist from the instructions">break it down</button>
         <button class="chat-chip secondary" data-cmd="more5">5 more minutes</button>
         <button class="chat-chip secondary" data-cmd="snap" title="Screenshot the tab you're on → drag a region → summary + what to notice, or an answer to what you typed in the box">📸 annotate my screen</button>
@@ -248,7 +248,7 @@
       <div class="stat-row" id="stat-cards"></div>
       <div id="level-box" class="level-box glass"></div>
       <div class="chart-box glass"><div class="chart-title">focused minutes — last 14 days</div><div id="chart-daily"></div></div>
-      <details class="fold">
+      <details class="fold" id="patterns-fold">
         <summary>Your patterns</summary>
         <div class="fold-body">
           <p class="muted small">From your real sessions. No judgment, just receipts.</p>
@@ -291,6 +291,7 @@
     <!-- Grouped and folded: only "Coach" is open by default — it's the one
          a new student has to fill in. Every control keeps its id. -->
     <section id="view-more" class="view">
+      <button id="website-btn" class="ghost wide">Open website</button>
       <details class="fold" open>
         <summary>Coach</summary>
         <div class="fold-body">
@@ -343,10 +344,10 @@
         </div>
       </details>
 
-      <details class="fold">
+      <details class="fold" id="voice-fold">
         <summary>Your writing voice</summary>
         <div class="fold-body">
-          <p class="muted small">Give the coach pieces you actually wrote so its feedback matches how you write. Stays on this device.</p>
+          <p class="muted small">Give the coach pieces you actually wrote so its feedback matches how you write. Samples you add are sent to your coach server to build the profile.</p>
           <div id="voice-profile" class="voice-profile muted small"></div>
           <div class="files voice-files" id="voice-box">
             <div class="files-head">
@@ -440,6 +441,8 @@
   <script src="../lib/pdftext.js"></script>
   <script src="../lib/voice.js"></script>
   <script src="../lib/google.js"></script>
+  <script src="../lib/coursework.js"></script>
+  <script src="../lib/study-intent.js"></script>
   <script src="../lib/forecast.js"></script>
   <script src="../lib/xp.js"></script>
   <script src="../lib/ai.js"></script>
