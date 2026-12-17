@@ -766,6 +766,129 @@ defineCase("expand garbled pdf", async () => {
   check("expand garbled: next message has the by-eye text only", q2.files.length === 1 && q2.files[0].text.includes("BYEYE-Assignment 9 Solution Set-p1") && !q2.files[0].text.includes("VVLJQPHQW"), JSON.stringify(q2.files));
 });
 
+/* ---- math on the first answer, and answer keys that can be misread ---- */
+
+const KEY_NOTE_START = "[note: this answer key was read by eye and can be misread";
+
+defineCase("expand key note", async () => {
+  // Measured 2026-12-16: with a misread key and no warning, the coach told a correct student they were wrong 3 times in 5.
+  const w = newWorld();
+  addItem(w, { title: "Assignment 9", days: -3, files: [
+    { type: "doc", label: "Assignment 9", text: "Doc text.", images: 1, imageAlts: [""], exportPages: 1 },
+    { type: "pdf", label: "Assignment 9 Solution Set", text: "", pages: 2, pageChars: [0, 0] },
+    { type: "pdf", label: "Assignment 9 Answer Key typed", text: "1. x = 2", pages: 1, pageChars: [400] },
+  ] });
+  const env = makeEnv(w);
+  const ask = makeAsk(w, env, FA.coursework.create(env.deps));
+  const r = await ask("quiz me on precalc assignment 9");
+  const textOf = (title) => r.files.find((f) => f.title === title)?.text || "";
+  check("expand key note: a key read by eye starts with the warning", textOf("Assignment 9 Solution Set").startsWith(KEY_NOTE_START), textOf("Assignment 9 Solution Set").slice(0, 90));
+  check("expand key note: the warning says to trust the math", textOf("Assignment 9 Solution Set").includes("trust the math, not the key"));
+  check("expand key note: the key's text still follows", textOf("Assignment 9 Solution Set").includes("BYEYE-Assignment 9 Solution Set-p1"));
+  check("expand key note: the problem sheet has no key warning", textOf("Assignment 9").includes("BYEYE-") && !textOf("Assignment 9").includes(KEY_NOTE_START));
+  check("expand key note: a key with a good text layer has no warning", textOf("Assignment 9 Answer Key typed") === "1. x = 2", textOf("Assignment 9 Answer Key typed"));
+  check("expand key note: never over the per-file cap", r.files.every((f) => f.text.length <= 5000));
+});
+
+defineCase("expand named first answer", async () => {
+  const w = newWorld();
+  addItem(w, { title: "Assignment 35", days: 2, files: [{ type: "doc", label: "Assignment 35", text: "Other.", images: 2, imageAlts: ["", ""], exportPages: 2 }] });
+  addItem(w, { title: "Assignment 33", days: -6, files: [{ type: "doc", label: "Assignment 33", text: "Doc text.", images: 4, imageAlts: ["", "", "", ""], exportPages: 4 }] });
+  const env = makeEnv(w);
+  const reader = FA.coursework.create(env.deps);
+  let active = 0;
+  let peak = 0;
+  const realRead = env.deps.readPage;
+  env.deps.readPage = async (...args) => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await sleep(5);
+    active -= 1;
+    return realRead(...args);
+  };
+  const r = await makeAsk(w, env, reader)("drill me on precalc assignment 33");
+  const named = r.files.find((f) => f.title === "Assignment 33");
+  check("expand named: the FIRST answer already has every by-eye page", ["p1", "p2", "p3", "p4"].every((p) => named?.text.includes(`BYEYE-Assignment 33-${p}`)), named?.text);
+  check("expand named: and its outcome is plainly read", r.report.files.find((f) => f.title === "Assignment 33")?.outcome === "read");
+  check("expand named: pages are read together, at most 4 at a time", peak > 1 && peak <= 4, String(peak));
+  check("expand named: the other assignment does not hold up the answer", r.report.files.find((f) => f.title === "Assignment 35")?.outcome === "read_partly");
+  check("expand named: the status line names the assignment", env.calls.reading.includes("Reading Assignment 33 by eye…"), JSON.stringify(env.calls.reading));
+  await reader.scansIdle();
+  check("expand named: the other assignment is read in the background", env.calls.pages.filter((p) => p.title === "Assignment 35").length === 2);
+});
+
+defineCase("expand focus first answer", async () => {
+  const w = newWorld();
+  const open = addItem(w, { title: "Worksheet", days: 1, files: [{ type: "doc", label: "Worksheet", text: "Doc.", images: 1, imageAlts: [""], exportPages: 1 }] });
+  const env = makeEnv(w);
+  const r = await makeAsk(w, env, FA.coursework.create(env.deps))("help me start", { focus: open, matched: [] });
+  check("expand focus: an open assignment's pages are in the first answer", r.files[0]?.text.includes("BYEYE-Worksheet-p1"), r.files[0]?.text);
+});
+
+defineCase("expand named timeout", async () => {
+  const w = newWorld();
+  addItem(w, { title: "Assignment 33", days: -6, files: [{ type: "doc", label: "Assignment 33", text: "Doc text.", images: 2, imageAlts: ["", ""], exportPages: 2 }] });
+  let release;
+  const gate = { promise: new Promise((r) => { release = r; }) };
+  const env = makeEnv(w, { gate });
+  env.deps.waitMs = 40;
+  const reader = FA.coursework.create(env.deps);
+  const ask = makeAsk(w, env, reader);
+  const q1 = await ask("drill me on precalc assignment 33");
+  check("expand named timeout: the answer goes out without the slow pages", q1.files[0]?.text.includes("Doc text.") && !q1.files[0]?.text.includes("BYEYE"), q1.files[0]?.text);
+  check("expand named timeout: and says they are still being read", /reading by eye now/.test(q1.report.files[0]?.reason || ""), q1.report.files[0]?.reason);
+  // A second question while the same pages are still being read must not pay for them again.
+  const second = ask("drill me on precalc assignment 33");
+  await sleep(10);
+  release();
+  const q2 = await second;
+  await reader.scansIdle();
+  check("expand named timeout: the next question gets the pages", q2.files[0]?.text.includes("BYEYE-Assignment 33-p2"), q2.files[0]?.text);
+  check("expand named timeout: no page was read twice", env.calls.pages.length === 2, String(env.calls.pages.length));
+});
+
+defineCase("expand named read fails", async () => {
+  const w = newWorld();
+  addItem(w, { title: "Assignment 33", days: -6, files: [{ type: "doc", label: "Assignment 33", text: "Doc text.", images: 9, imageAlts: Array(9).fill(""), exportPages: 9 }] });
+  addItem(w, { title: "Assignment 34", days: -5, files: [{ type: "doc", label: "Assignment 34", text: "Doc text.", images: 1, imageAlts: [""], exportPages: 1 }] });
+  const env = makeEnv(w);
+  let tries = 0;
+  env.deps.readPage = async () => {
+    tries += 1;
+    return { text: "", figures: [], fromClaude: false, error: "coach is down" };
+  };
+  const reader = FA.coursework.create(env.deps);
+  const r = await makeAsk(w, env, reader)("drill me on precalc assignment 33");
+  await reader.scansIdle();
+  check("expand named fails: a failed read stops new ones", tries <= 4, String(tries));
+  check("expand named fails: the reason does not claim it is still reading", r.report.files[0]?.reason === "couldn't read the pages by eye this time", r.report.files[0]?.reason);
+});
+
+defineCase("expand prewarm overlap", async () => {
+  // After "Allow" the panel starts reading on its own; a question typed meanwhile must not redo the work.
+  const w = newWorld();
+  addItem(w, { title: "Assignment 33", days: -6, files: [
+    { type: "doc", label: "Assignment 33", text: "Doc text.", images: 3, imageAlts: ["", "", ""], exportPages: 3 },
+    { type: "pdf", label: "Assignment 33 Solution Set", text: "", pages: 3, pageChars: [0, 0, 0] },
+  ] });
+  const env = makeEnv(w);
+  const reader = FA.coursework.create(env.deps);
+  const ask = makeAsk(w, env, reader);
+  const [, r] = await Promise.all([ask("drill me on precalc assignment 33"), ask("drill me on precalc assignment 33")]);
+  await reader.scansIdle();
+  const keys = env.calls.pages.map((p) => `${p.title}#${p.page}`);
+  check("expand prewarm: six pages, six reads", keys.length === 6 && new Set(keys).size === 6, keys.join(","));
+  check("expand prewarm: each file was opened once", env.calls.docs.length === 1, String(env.calls.docs.length));
+  check("expand prewarm: the overlapping question has both files in full", r.files.length === 2 && r.files.every((f) => f.text.includes("-p3")), JSON.stringify(r.files.map((f) => f.text)));
+});
+
+defineCase("expand hidden render and allow wiring", () => {
+  const pdf = readSrc("lib", "pdftext.js");
+  check("expand hidden render: pages render with the print intent", /page\.render\(\{[^}]*intent: "print"/.test(pdf));
+  const offer = sliceFn(readSrc("sidepanel", "panel.js"), "function offerGoogleFiles(");
+  check("expand allow: reading starts as soon as access is granted", /if \(granted\)[^\n]*readLastQuestionFiles\(/.test(offer), offer);
+});
+
 defineCase("expand titles", async () => {
   // The portal sends assignment titles with HTML entities in them.
   const w = newWorld();
