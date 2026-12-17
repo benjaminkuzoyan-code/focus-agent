@@ -7,7 +7,8 @@
 # Both strip: the localhost host permission + content-script match, the
 # bridge server, deploy kit, docs, tests, harness. Both INCLUDE viewer/
 # (pdf.js) and offscreen/ (the timer chime) — leaving them out broke PDF
-# highlighting and the chime silently.
+# highlighting and the chime silently — and website/ (the full-page study
+# site the sidebar's 🌐 button opens).
 #
 # --friends additionally writes build.json {"build":"friends"}: the panel
 # removes every developer control at boot (the server already refuses
@@ -26,7 +27,7 @@ trap 'rm -rf "$STAGE"' EXIT
 # 1. Copy only what ships.
 mkdir -p "$STAGE"
 cp -R "$ROOT/adapters" "$ROOT/lib" "$ROOT/overlay" "$ROOT/annotate" \
-      "$ROOT/sidepanel" "$ROOT/popup" "$ROOT/icons" "$ROOT/viewer" "$ROOT/offscreen" \
+      "$ROOT/sidepanel" "$ROOT/popup" "$ROOT/icons" "$ROOT/viewer" "$ROOT/offscreen" "$ROOT/website" \
       "$ROOT/content.js" "$ROOT/background.js" "$ROOT/manifest.json" "$STAGE/"
 rm -f "$STAGE/viewer/pdfjs/LICENSE.md" 2>/dev/null || true
 
@@ -53,11 +54,11 @@ fi
 if grep -rl "localhost:8000\|127.0.0.1:8000" "$STAGE" --include="*.json" | grep -q .; then
   echo "FAIL: localhost still referenced in staged manifest" >&2; exit 1
 fi
-for must in viewer/pdfjs/web/viewer.html offscreen/sound.html sidepanel/panel.html background.js; do
+for must in viewer/pdfjs/web/viewer.html offscreen/sound.html sidepanel/panel.html website/index.html background.js; do
   [ -f "$STAGE/$must" ] || { echo "FAIL: $must missing from the staged build" >&2; exit 1; }
 done
 # Every file the code references by extension URL must exist in the stage.
-for ref in $(grep -ohE '"(viewer|offscreen|sidepanel|popup|annotate|overlay)/[A-Za-z0-9_./-]+"' "$ROOT/background.js" "$ROOT/sidepanel/panel.js" "$ROOT/lib/"*.js | tr -d '"' | sort -u); do
+for ref in $(grep -ohE '"(viewer|offscreen|sidepanel|popup|annotate|overlay|website)/[A-Za-z0-9_./-]+"' "$ROOT/background.js" "$ROOT/sidepanel/panel.js" "$ROOT/lib/"*.js | tr -d '"' | sort -u); do
   [ -e "$STAGE/$ref" ] || { echo "FAIL: code references $ref but it is not in the build" >&2; exit 1; }
 done
 
