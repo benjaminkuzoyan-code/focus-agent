@@ -1905,11 +1905,9 @@ async function chatBrain(messages, focus = null, typingEl = null) {
   try {
     const source = assignments.length ? assignments : [...(snapshot?.assignments || []), ...(snapshot?.finished || [])];
     const courseNames = [...new Set(source.map((a) => a.course).filter(Boolean))];
+    lastFileQuestion = { assignments: source, matchedCourses: FA.chatMatchedCourses(courseNames, messages), focus, messages };
     const result = await courseworkReaderFor().forQuestion({
-      assignments: source,
-      matchedCourses: FA.chatMatchedCourses(courseNames, messages),
-      focus,
-      messages,
+      ...lastFileQuestion,
       onReading: (line) => {
         if (typingEl) typingEl.textContent = line;
       },
@@ -1931,6 +1929,16 @@ async function chatBrain(messages, focus = null, typingEl = null) {
 // grants a permission request that starts inside the click itself, so the request
 // is the first statement of the click handler, before anything is waited on.
 let googleFilesOffered = false;
+
+// What the last question asked the reader for, so "Allow" can start on it right away.
+let lastFileQuestion = null;
+function readLastQuestionFiles() {
+  if (!lastFileQuestion) return;
+  courseworkReaderFor()
+    .forQuestion(lastFileQuestion)
+    .catch((e) => console.warn("[Focus Agent] couldn't read class files:", e.message)); // the next message tries again
+}
+
 function offerGoogleFiles(wrap) {
   if (!googleFilesNeeded || googleFilesOffered || !wrap) return;
   googleFilesOffered = true;
@@ -1943,7 +1951,8 @@ function offerGoogleFiles(wrap) {
     const asking = chrome.permissions.request({ origins: [...FA.coursework.GOOGLE_FILE_ORIGINS] });
     btn.disabled = true;
     const granted = await asking.catch(() => false);
-    el.textContent = granted ? "Thanks. I'll read those files on your next message." : "Okay. I'll keep reading your Google Docs only.";
+    el.textContent = granted ? "Thanks. I'm reading those files now, so ask me again." : "Okay. I'll keep reading your Google Docs only.";
+    if (granted) readLastQuestionFiles();
   });
   el.appendChild(btn);
   wrap.appendChild(el);
