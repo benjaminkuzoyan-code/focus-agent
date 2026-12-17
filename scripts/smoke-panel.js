@@ -1,8 +1,8 @@
 /**
  * scripts/smoke-panel.js - Boot the side panel in jsdom with a fake chrome.*
  * API and click through list → Smart Start → work → done. Not a unit test —
- * a "does it even load" gate. Run: NODE_PATH=<dir with jsdom> node scripts/smoke-panel.js
- * (jsdom is not a project dependency; `npm i jsdom` anywhere and point NODE_PATH at it).
+ * a "does it even load" gate. Run: `npm run smoke` (also the last step of `npm test`).
+ * jsdom is a devDependency, so run `npm ci` first.
  */const { JSDOM, VirtualConsole } = require("jsdom");
 const fs = require("fs");
 const path = require("path");
@@ -292,30 +292,48 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   await sleep(150);
   check("tapping a chip changes the chunk", store.activeSession.plannedMin === 10);
 
-  // Chunk boundary → checkpoint message with actions. Backdate the start.
+  // Planned end → one time-up card with +5 / +10 / done / stop. Backdate the start.
   store.activeSession.startedAt = Date.now() - 11 * 60000;
   store.activeSession.activityCount = 1; // the worker would have counted the assignment tab loading
   await window.eval("restoreClock()");
   await sleep(300);
-  const cp = [...window.document.querySelectorAll("#work-messages .msg.k-checkpoint")];
-  check("checkpoint posted at chunk boundary", cp.length === 1 && cp[0].querySelectorAll(".msg-actions button").length >= 2, cp[0]?.textContent.slice(0, 60));
+  const cp = [...window.document.querySelectorAll("#work-messages .msg.k-timeup")];
+  const cpLabels = [...(cp[0]?.querySelectorAll(".msg-actions button") || [])].map((b) => b.textContent.trim());
+  check(
+    "time-up card posted at the planned end with +5 / +10 / done / stop",
+    cp.length === 1 && Boolean(store.activeSession.timeUpAt) && ["+5 min", "+10 min", "stop"].every((l) => cpLabels.includes(l)) && (cpLabels.includes("done ✓") || cpLabels.includes("finish ✓")),
+    cpLabels.join(" | "),
+  );
   check("no paper mode (a tab was opened → activity)", store.activeSession.mode !== "paper" || store.activeSession.activityCount === 0);
-  const firstBtn = cp[0]?.querySelector(".msg-actions button");
-  firstBtn?.click(); // "step done ✓"
+  // +5 is the one action that keeps the sitting alive for the rest of the run (done/stop are covered later).
+  [...(cp[0]?.querySelectorAll(".msg-actions button") || [])].find((b) => b.textContent.trim() === "+5 min")?.click();
   await sleep(400);
-  check("checkpoint action marks the current step", Object.values(store.assignmentMeta || {}).some((m) => (m.steps || [])[0]?.done === true));
+  check(
+    "time-up +5 extends the sitting and retires the card",
+    store.activeSession.plannedMin === 15 && !store.activeSession.timeUpAt && window.document.querySelectorAll("#work-messages .msg.k-timeup .msg-actions").length === 0,
+    `plannedMin ${store.activeSession.plannedMin}, timeUpAt ${store.activeSession.timeUpAt}`,
+  );
 
   // Paper mode: a fresh boundary with zero tab activity and no doc
   store.activeSession.activityCount = 0;
   store.activeSession.paperChecked = false;
-  store.activeSession.checkpointFor = null;
+  // A fresh boundary means no "keep going?" is pending. onTimeUp only decides paper mode when
+  // tick() calls it, and tick() only calls it while timeUpAt is unset (the earlier boundary set it).
+  store.activeSession.timeUpAt = 0;
   store.activeSession.plannedMin = 5;
   await window.eval("restoreClock()");
   await sleep(300);
-  check("paper mode detected when nothing on screen moved", store.activeSession.mode === "paper" && $("work-chunk").textContent.includes("paper"));
+  check("paper mode detected when nothing on screen moved", store.activeSession.mode === "paper" && $("work-chunk").textContent.includes("paper"), `stored ${store.activeSession.mode} · clock "${$("work-chunk").textContent}"`);
+  // Drive the storage.onChanged listener directly, like the worker's writes do: only `mode` changes.
+  await chrome.storage.local.set({ activeSession: { ...store.activeSession, mode: undefined } });
+  await sleep(100);
+  const leftPaper = !$("work-chunk").textContent.includes("paper");
+  await chrome.storage.local.set({ activeSession: { ...store.activeSession, mode: "paper" } });
+  await sleep(100);
+  check("a mode-only session change redraws the clock", leftPaper && $("work-chunk").textContent.includes("paper"), `clock "${$("work-chunk").textContent}"`);
 
   // check a step, add a step, run a chip
-  // Re-query: the checkpoint action re-rendered the checklist.
+  // Re-query: the time-up action re-rendered the thread and clock.
   const liveSteps = window.document.querySelectorAll("#steps .step");
   liveSteps[1].querySelector("input").click();
   await sleep(250);
@@ -358,7 +376,7 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   store.activeSession = null; // the worker's endSession clears it before writing pendingDone
   await chrome.storage.local.set({ pendingDone: { assignmentId: runningId, title: "x", reason: "portal", record: { endedBy: "portal", actualMin: 7, plannedMin: 10 } } });
   await sleep(300);
-  check("worker-ended session → done view", visible("done") && $("done-label").textContent.includes("myPoly"), $("done-label").textContent);
+  check("worker-ended session → done view", visible("done") && $("done-label").textContent === "your portal says it's done ✓", $("done-label").textContent);
   check("pendingDone consumed", !store.pendingDone);
   $("done-close").click();
 
@@ -373,6 +391,12 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
 
   // Ben's build: developer mode reveals the do-it-for-me chips + dev settings
   $("more-btn").click();
+  // devAllowed() needs a positive, current role from the server. Fake that answer the way initCoach
+  // stores it (bound to this server + code), inside jsdom only.
+  const devSettings = await window.FA.store.getSettings();
+  window.FA.bridgeHealth = { ok: true, role: "dev", sig: window.FA.bridgeSig(devSettings.bridgeUrl, devSettings.bridgeToken) };
+  window.eval("applyRoleUI()");
+  check("server-granted dev role enables the switch", $("dev-toggle").disabled === false);
   $("dev-toggle").checked = true;
   $("dev-toggle").dispatchEvent(new window.Event("change", { bubbles: true }));
   await sleep(100);
@@ -384,11 +408,19 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   // Start a session and try 'write this step' with the rules brain → honest offline message, step NOT checked off
   window.document.querySelectorAll("#today-list .card")[0].querySelector(".start").click();
   await sleep(600);
+  // Simple mode starts with no checklist; dev write needs a real step to (not) write.
+  $("step-input").value = "write the intro paragraph";
+  $("step-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await sleep(100);
   const before = window.document.querySelectorAll("#work-messages .msg").length;
   window.document.querySelector('#work-chips [data-cmd="dev-write"]').click();
   await sleep(400);
   const last = [...window.document.querySelectorAll("#work-messages .msg")].pop();
-  check("dev write w/o brain → offline message, nothing faked", window.document.querySelectorAll("#work-messages .msg").length > before && /offline|bridge/i.test(last.textContent) && window.document.querySelectorAll("#steps .step.done").length === 0);
+  check("dev write w/o brain → simple-mode message, nothing faked", window.document.querySelectorAll("#work-messages .msg").length > before && /simple mode/i.test(last.textContent) && window.document.querySelectorAll("#steps .step.done").length === 0, last.textContent.slice(0, 80));
+  // Revoke the role so the rest of the run stays a student, like every later check always has.
+  window.FA.bridgeHealth = null;
+  window.eval("applyRoleUI()");
+  check("revoking the role turns dev off again", !window.document.body.classList.contains("dev"));
   $("work-stop").click();
   await sleep(400);
   check("stop → done view labelled stopped", visible("done") && /stopped/.test($("done-label").textContent));
@@ -452,8 +484,8 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   check("show more expands in place", longMsg?.querySelector(".msg-text")?.classList.contains("expanded"));
   $("work-done").click();
   await sleep(500);
-  check("finishing an assignment clears its chat log", (store.assignmentMeta[tid].thread || []).length === 0);
-  check("…but keeps its files", (store.assignmentMeta[tid].files || []).length >= 1);
+  check("finishing an assignment keeps its chat log (it reopens from finished)", (store.assignmentMeta[tid].thread || []).length >= 2, `${(store.assignmentMeta[tid].thread || []).length} messages`);
+  check("…and keeps its files", (store.assignmentMeta[tid].files || []).length >= 1);
   $("done-close").click();
   // a non-test assignment hides study chips
   const other = cardsAll.findIndex((c, i) => i !== testIdx && !/test|quiz|exam/i.test(c.querySelector(".card-title").textContent));
@@ -466,7 +498,10 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   $("done-close").click();
   check("settings: connect my school + debug info present", Boolean($("connect-portal-btn") && $("debug-btn")));
 
-  // Writing voice: samples → stats profile → available to writing prompts
+  // Writing voice: samples → stats profile → available to writing prompts.
+  // Voice is developer-only, so these checks run under a re-granted dev role (like the dev block above).
+  const voiceSettings = await window.FA.store.getSettings();
+  window.FA.bridgeHealth = { ok: true, role: "dev", sig: window.FA.bridgeSig(voiceSettings.bridgeUrl, voiceSettings.bridgeToken) };
   check("voice section present", Boolean($("voice-list") && $("voice-import-guide") && $("voice-auto-toggle")));
   const sample = "I finished the code, and it passed all tests. Although the bug was tricky, I managed to fix it; the missing dependency had hidden in a config file nobody read. When the tests failed, I investigated the issue, and I discovered the cause within an hour. Therefore the fix was small, but the lesson was not. Moreover, the experience taught me to read the config first. I now check dependencies before I write a single line, and I keep notes so the next person does not repeat my mistake. Consequently my debugging time dropped by half over the semester.";
   const added = await window.eval(`FA.voice.addSample({ title: "Debugging essay", text: ${JSON.stringify(sample)}, source: "paste" })`);
@@ -480,6 +515,12 @@ const visible = (id) => $(`view-${id}`).classList.contains("active");
   await window.eval("renderVoice()");
   await sleep(100);
   check("voice chip rendered in settings", window.document.querySelectorAll("#voice-list .file-chip").length === 1);
+  // Without a dev role the same calls do nothing, and the stored sample stays put.
+  window.FA.bridgeHealth = null;
+  const refusedAdd = await window.eval(`FA.voice.addSample({ title: "Another essay", text: ${JSON.stringify(sample + " Also this extra sentence makes it different from the first one so it is not a duplicate.")}, source: "paste" })`);
+  const refusedPkg = await window.eval("FA.voice.forBrain()");
+  check("voice refused without a dev role", refusedAdd === null && refusedPkg === null);
+  check("stored sample kept dormant", (store.voiceSamples || []).length === 1);
 
   // "open the module" actually opens the module
   const r1 = await window.eval("FA.resolveOpens({opens:[], focus:'Reread the module before answering', gather:['Unit 1 Notes']}, {topics:[{name:'Unit 1 Notes', url:'u1', published:'2026-09-01'},{name:'Syllabus', url:'u0', published:'2026-08-20'}], links:[{text:'Reading packet', url:'l0'}], description:''})");

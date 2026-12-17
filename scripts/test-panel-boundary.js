@@ -32,7 +32,7 @@ function fn(source, start) {
   const b = source.indexOf("\n}\n", a);
   return source.slice(a, b + 3);
 }
-const roleFns = fn(panel, "function devAllowed()") + "\n" + fn(panel, "function applyRoleUI()");
+const roleFns = fn(panel, "function devRoleCurrent()") + "\n" + fn(panel, "function devAllowed()") + "\n" + fn(panel, "function applyRoleUI()");
 const applyOps = fn(panel, "async function applyDocOpsFromReply(");
 const autoActions = fn(panel, "async function autoActionsOnDone(");
 const formatDoc = fn(panel, "async function formatMyDoc()");

@@ -766,8 +766,7 @@ body:not(.studying) .study { display: none !important; }
 .fcard .hint { color: var(--muted); font-size: 10.5px; margin-top: 2px; }
 
 /* ---------- practice test (in-thread) ---------- */
-body.studying .chat-chip.test-chip { border-color: rgba(192, 132, 252, 0.45); color: #d8b4fe; }
-body:not(.studying) .chat-chips:not(.expanded) .chat-chip.test-chip { display: none; }
+body.studying .chat-chip.test-chip, body.studying .chat-chip.quiz-chip { border-color: rgba(192, 132, 252, 0.45); color: #d8b4fe; }
 .ptest { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .ptest-head { color: var(--muted); font-size: 11px; }
 .pq { background: var(--glass-strong); border: 1px solid transparent; border-radius: var(--r-sm); padding: 8px 10px; font-size: 12.5px; line-height: 1.45; }
